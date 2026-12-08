@@ -64,7 +64,7 @@ export default function Contact() {
     if (Object.keys(v).length) return
     const subject = f.subject.trim() || `Hello from ${f.name.trim()}`
     const body = `${f.message.trim()}\n\n${f.name.trim()}\n${f.email.trim()}`
-    window.location.href = `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, '_blank', 'noopener')
     setOpened(true)
   }
 
@@ -144,14 +144,14 @@ export default function Contact() {
                     <textarea id="message" rows={4} className={`${input} resize-none`} value={f.message} onChange={set('message')} placeholder="Tell me a little about it" aria-invalid={!!errors.message} aria-describedby={errors.message ? 'message-err' : undefined} />
                   </Field>
                   <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-                    <p className="max-w-xs text-xs text-muted">No server involved: this opens your email app with the message filled in, ready for you to send.</p>
-                    <Button type="submit">Open in email app <Send size={15} /></Button>
+                    <p className="max-w-xs text-xs text-muted">No server involved: this opens Gmail in a new tab with the message filled in, ready for you to send.</p>
+                    <Button type="submit">Open in Gmail <Send size={15} /></Button>
                   </div>
                 </motion.form>
               ) : (
                 <motion.div key="opened" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="py-6" role="status">
                   <Mail size={28} strokeWidth={1.4} className="text-accent" />
-                  <p className="font-display mt-6 text-4xl">Your email app should be open.</p>
+                  <p className="font-display mt-6 text-4xl">Gmail should be open in a new tab.</p>
                   <p className="mt-3 max-w-md text-muted">The message is drafted to {email}. Press send there to reach me. If nothing opened, copy the address above and email me directly.</p>
                   <div className="mt-8 flex flex-wrap gap-3">
                     <Button variant="ghost" onClick={() => setOpened(false)}>Back to the form</Button>
