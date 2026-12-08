@@ -2,11 +2,14 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowUpRight, Check, Copy, Mail, MessageCircle, Phone, Send } from 'lucide-react'
 import { Github, Linkedin } from '../components/BrandIcons'
 import { useState, type FormEvent } from 'react'
+import { useScroll, useTransform } from 'framer-motion'
+import duotone from '../assets/contact-duotone.webp'
 import { Button } from '../components/Button'
 import { PageHeader } from '../components/Heading'
 import { PlaceholderBadge } from '../components/Placeholder'
 import { Reveal } from '../components/Reveal'
 import { contact } from '../data/profile'
+import { useMedia } from '../lib/env'
 
 type Fields = { name: string; email: string; subject: string; message: string }
 const empty: Fields = { name: '', email: '', subject: '', message: '' }
@@ -30,6 +33,20 @@ function Field({ id, label, error, children }: { id: string; label: string; erro
 }
 
 const input = 'mt-2 w-full border-0 border-b border-line bg-transparent px-0 py-3 text-lg outline-none transition-colors placeholder:text-muted/60 focus:border-fg focus-visible:outline-none'
+
+function DuotonePanel() {
+  const desktop = useMedia('(min-width: 1024px)')
+  const { scrollY } = useScroll()
+  const y = useTransform(scrollY, [0, 600], [0, -40])
+  if (!desktop) return null
+  return (
+    <motion.div style={{ y }} aria-hidden className="pointer-events-none absolute top-28 right-10 h-[26rem] w-[20rem] overflow-hidden rounded-[2rem] opacity-90 xl:right-16">
+      <img src={duotone} alt="" width={720} height={900} loading="lazy" className="h-full w-full object-cover" />
+      <div className="absolute inset-0 bg-gradient-to-t from-bg via-transparent to-transparent opacity-70" />
+      <div className="absolute inset-0 rounded-[2rem] ring-1 ring-inset ring-fg/10" />
+    </motion.div>
+  )
+}
 
 export default function Contact() {
   const [f, setF] = useState<Fields>(empty)
@@ -63,8 +80,10 @@ export default function Contact() {
 
   return (
     <>
+      <div className="relative"><DuotonePanel />
       <PageHeader index="06" eyebrow="Contact" title={<>Let's build something <em className="text-accent">together</em>.</>}
         intro="Open to full-time roles in full-stack development, infrastructure and IT support. The quickest way to reach me is email." />
+      </div>
       <section className="mx-auto grid max-w-7xl gap-16 px-6 pb-32 sm:px-10 lg:grid-cols-[1fr_1.1fr]">
         <div>
           <Reveal>

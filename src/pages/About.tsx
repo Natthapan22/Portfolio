@@ -1,6 +1,6 @@
 import { motion, useScroll, useTransform } from 'framer-motion'
 import { useRef } from 'react'
-import aboutImg from '../assets/about.webp'
+import aboutImg from '../assets/about-main.webp'
 import { Counter } from '../components/Counter'
 import { PageHeader, SectionTitle } from '../components/Heading'
 import { Reveal } from '../components/Reveal'
@@ -19,7 +19,7 @@ export default function About() {
       <section ref={ref} className="mx-auto grid max-w-7xl gap-14 px-6 pb-28 sm:px-10 lg:grid-cols-[0.9fr_1.1fr] lg:gap-20">
         <Reveal>
           <div className="overflow-hidden rounded-[2rem] border border-line shadow-soft">
-            <motion.img style={{ y, scale: 1.2 }} src={aboutImg} alt={`${profile.name} on graduation night`} width={800} height={1000} loading="lazy" className="aspect-[4/5] w-full object-cover" />
+            <motion.img style={{ y, scale: 1.2 }} src={aboutImg} alt={`Portrait of ${profile.name}`} width={800} height={1000} loading="lazy" className="aspect-[4/5] w-full object-cover" />
           </div>
         </Reveal>
         <div className="lg:pt-6">

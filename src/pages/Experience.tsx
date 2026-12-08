@@ -1,9 +1,36 @@
 import { motion, useScroll, useTransform } from 'framer-motion'
 import { useRef } from 'react'
+import nightImg from '../assets/journey-night.webp'
 import { PageHeader, SectionTitle } from '../components/Heading'
 import { Reveal } from '../components/Reveal'
 import { Timeline } from '../components/Timeline'
 import { education, experience, journey } from '../data/experience'
+
+function GraduationMoment() {
+  const ref = useRef<HTMLDivElement>(null)
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end start'] })
+  const y = useTransform(scrollYProgress, [0, 1], ['-9%', '9%'])
+  const rot = useTransform(scrollYProgress, [0, 1], [-2.5, 2.5])
+  return (
+    <section ref={ref} className="stage relative overflow-hidden">
+      <div className="aurora top-1/4 -left-24 h-96 w-96 bg-[#A99BCB]/20" />
+      <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-6 pt-14 pb-28 sm:px-10 md:grid-cols-[1fr_20rem] lg:grid-cols-[1fr_23rem] lg:gap-24">
+        <Reveal>
+          <p className="eyebrow">Dec 2025</p>
+          <p className="font-display mt-4 text-[clamp(2.4rem,5.5vw,5rem)] leading-[1.02]">From the classroom <em className="text-[#A99BCB]">to production</em>.</p>
+          <p className="mt-6 max-w-md text-white/60">Finished the B.Sc. in Information and Communication Technology in December 2025, then started shipping real systems at SuperSix seven months later.</p>
+        </Reveal>
+        <Reveal delay={0.1}>
+          <motion.div style={{ rotate: rot }} className="mx-auto w-full max-w-[18rem] md:max-w-none">
+            <div className="overflow-hidden rounded-[1.75rem] border border-white/10 shadow-2xl shadow-black/50">
+              <motion.img style={{ y, scale: 1.2 }} src={nightImg} alt="Natthapan at night holding a bouquet of flowers" width={640} height={800} loading="lazy" className="aspect-[4/5] w-full object-cover" />
+            </div>
+          </motion.div>
+        </Reveal>
+      </div>
+    </section>
+  )
+}
 
 const milestones = [
   { year: '2007', label: 'Started at Darasamutr Sriracha School' },
@@ -18,7 +45,7 @@ function MilestoneStrip() {
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start end', 'end start'] })
   const x = useTransform(scrollYProgress, [0, 1], ['4%', '-14%'])
   return (
-    <section ref={ref} className="stage overflow-hidden py-20 sm:py-24">
+    <section ref={ref} className="stage overflow-hidden pt-20 pb-16 sm:pt-24">
       <div className="mx-auto max-w-7xl px-6 sm:px-10"><p className="eyebrow">Milestones</p></div>
       <motion.ol style={{ x }} className="mt-10 flex w-max gap-6 px-6 sm:gap-10 sm:px-10">
         {milestones.map((m, i) => (
@@ -38,6 +65,7 @@ export default function Experience() {
       <PageHeader index="05" eyebrow="Experience & journey" title={<>The journey <em className="text-accent">so far</em>.</>}
         intro="School to university to production. Scroll the timeline, and open any entry for details." />
       <MilestoneStrip />
+      <GraduationMoment />
       <section className="mx-auto max-w-5xl px-6 py-28 sm:px-10">
         <SectionTitle eyebrow="Career timeline" title={<>Everything, in <em>order</em></>} />
         <div className="mt-14"><Timeline items={journey} /></div>
