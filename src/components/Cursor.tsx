@@ -6,6 +6,12 @@ import { useFinePointer, useReducedMotionPref } from '../lib/env'
  * A faceted brilliant-cut diamond outline that trails the pointer and grows over interactive elements.
  * The native cursor stays visible for usability. Disabled on touch devices and with reduced motion.
  */
+// The gem outline: tip (culet) at (24, 50) in a 0 0 48 54 viewBox. Rotating 135° around (24, 27) points the tip to the upper-left.
+// After rotation the tip sits 16.26 viewBox units up and left of the centre. The square box is sized by height (54 units),
+// so shifting the box by +16.26/54 = +30.1175% puts the tip exactly on the mouse point, at any size (hover included).
+const X_SHIFT = 'calc(-50% + 30.1175%)'
+const ORIGIN = '19.8825% 19.8825%'
+
 export function Cursor() {
   const fine = useFinePointer()
   const reduce = useReducedMotionPref()
@@ -45,11 +51,12 @@ export function Cursor() {
     <motion.div
       aria-hidden
       className="cursor-ring pointer-events-none fixed top-0 left-0 z-[100]"
-      style={{ x: sx, y: sy, translateX: '-50%', translateY: '-50%' }}
+      style={{ x: sx, y: sy, translateX: X_SHIFT, translateY: X_SHIFT, transformOrigin: ORIGIN }}
       animate={{ width: size, height: size, opacity: visible ? 1 : 0, scale: down ? 0.8 : 1 }}
       transition={{ type: 'spring', stiffness: 400, damping: 30 }}
     >
-      <svg viewBox="0 0 48 54" className="block h-full w-full" fill="none">
+      <svg viewBox="0 0 48 54" className="block h-full w-full overflow-visible" fill="none">
+        <g transform="rotate(135 24 27)">
         <path
           d="M15 4H33L44 20L24 50L4 20Z"
           stroke="#38BDF8"
@@ -64,6 +71,7 @@ export function Cursor() {
           <path d="M15 4L24 12L33 4" />
           <path d="M12 20L24 50M36 20L24 50" />
           <path d="M24 20V50" />
+        </g>
         </g>
       </svg>
     </motion.div>
