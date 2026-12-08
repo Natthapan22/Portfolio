@@ -7,5 +7,10 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
-  build: { outDir: 'dist', assetsInlineLimit: 4096 },
+  build: {
+    outDir: 'dist',
+    assetsInlineLimit: 4096,
+    // The 3D scene (three + r3f + drei) is a lazy chunk of ~920 kB raw / ~245 kB gzip, loaded after first paint.
+    chunkSizeWarningLimit: 1000,
+  },
 })
