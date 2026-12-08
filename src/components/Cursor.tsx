@@ -44,7 +44,7 @@ export function Cursor() {
   return (
     <motion.div
       aria-hidden
-      className="cursor-ring pointer-events-none fixed top-0 left-0 z-[100] mix-blend-difference"
+      className="cursor-ring pointer-events-none fixed top-0 left-0 z-[100]"
       style={{ x: sx, y: sy, translateX: '-50%', translateY: '-50%' }}
       animate={{ width: size, height: size, opacity: visible ? 1 : 0, scale: down ? 0.8 : 1 }}
       transition={{ type: 'spring', stiffness: 400, damping: 30 }}
@@ -52,13 +52,13 @@ export function Cursor() {
       <svg viewBox="0 0 48 54" className="block h-full w-full" fill="none">
         <path
           d="M15 4H33L44 20L24 50L4 20Z"
-          stroke="#A99BCB"
+          stroke="#38BDF8"
           strokeWidth="1.6"
           strokeLinejoin="round"
           strokeLinecap="round"
-          fill={hover ? 'rgba(169,155,203,0.25)' : 'rgba(169,155,203,0)'}
+          fill={hover ? 'rgba(56,189,248,0.25)' : 'rgba(56,189,248,0)'}
         />
-        <g stroke="#A99BCB" strokeWidth="1" strokeLinejoin="round" strokeLinecap="round">
+        <g stroke="#38BDF8" strokeWidth="1" strokeLinejoin="round" strokeLinecap="round">
           <path d="M4 20H44" />
           <path d="M15 4L20 20M33 4L28 20" />
           <path d="M15 4L24 12L33 4" />
