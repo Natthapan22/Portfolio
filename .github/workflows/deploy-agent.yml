@@ -1,4 +1,4 @@
-name: Deploy agent branch to /Portfolio/agent/
+name: Deploy agent branch to the main Portfolio site
 
 on:
   push:
@@ -24,12 +24,10 @@ jobs:
         run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - name: Build
         run: npm run build
-      - name: Publish to gh-pages/agent (keeps the main site)
+      - name: Publish to gh-pages root
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_branch: gh-pages
           publish_dir: ./dist
-          destination_dir: agent
-          keep_files: true
-          commit_message: "deploy agent branch to /agent ${{ github.sha }}"
+          commit_message: "deploy agent branch ${{ github.sha }}"
