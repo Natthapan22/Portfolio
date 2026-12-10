@@ -243,15 +243,16 @@ const fill = (v: string) => ({ fill: `var(--o-${v})` })
 const stroke = (v: string) => ({ stroke: `var(--o-${v})` })
 
 function CodeLines({ id }: { id: string }) {
+  const G = '#4ade80', P = '#c084fc', C = '#22d3ee', K = '#f472b6'
   const rows = [
-    [10, '#7dd3fc'], [22, '#a7f3d0'], [16, '#fda4af'], [28, '#fde68a'], [12, '#c4b5fd'],
-    [20, '#7dd3fc'], [26, '#a7f3d0'], [14, '#fde68a'], [24, '#fda4af'], [18, '#c4b5fd'],
-    [10, '#7dd3fc'], [22, '#a7f3d0'], [16, '#fda4af'], [28, '#fde68a'], [12, '#c4b5fd'],
-    [20, '#7dd3fc'], [26, '#a7f3d0'], [14, '#fde68a'], [24, '#fda4af'], [18, '#c4b5fd'],
+    [10, C], [22, G], [16, P], [28, G], [12, K],
+    [20, P], [26, G], [14, C], [24, G], [18, P],
+    [10, C], [22, G], [16, P], [28, G], [12, K],
+    [20, P], [26, G], [14, C], [24, G], [18, P],
   ] as [number, string][]
   return (
     <g clipPath={`url(#screen-${id})`}>
-      <rect x={-1} y={-1} width={40} height={32} fill="#0f172a" />
+      <rect x={-1} y={-1} width={40} height={32} fill="#050814" />
       <g className="o-scroll">
         {rows.map(([w, c], i) => (
           <rect key={i} x={(i % 3) * 2 + 3} y={3 + i * 5} width={w} height={2.4} rx={1.2} fill={c} opacity={0.9} />
@@ -282,6 +283,10 @@ function Desk({ i }: { i: number }) {
       <ellipse cx={0} cy={4} rx={60} ry={7} fill="rgba(0,0,0,.12)" />
       {/* top surface */}
       <path d="M-54,-30 L54,-30 L58,-21 L-58,-21 Z" style={fill('deskTop')} />
+      {/* screen light falling on the desk */}
+      <ellipse cx={-26} cy={-25} rx={26} ry={6} fill="url(#g-cyan)" opacity={0.55} />
+      {/* RGB strip along the front edge */}
+      <rect x={-56} y={-21.5} width={112} height={1.6} rx={0.8} fill="url(#rgb)" opacity={0.9} filter="url(#soft)" />
       {/* front panel */}
       <rect x={-56} y={-21} width={112} height={21} rx={3} style={fill('desk')} />
       <rect x={-50} y={-17} width={44} height={13} rx={2} style={fill('deskLine')} />
@@ -292,12 +297,25 @@ function Desk({ i }: { i: number }) {
       <g transform="translate(-47 -30)">
         <rect x={15} y={-10} width={8} height={10} style={fill('mon')} />
         <rect x={7} y={-3} width={24} height={4} rx={1.5} style={fill('mon')} />
+        {/* monitor glow halo */}
+        <ellipse cx={19} cy={-26} rx={46} ry={34} fill="url(#g-cyan)" opacity={0.55} />
         <rect x={-6} y={-44} width={50} height={36} rx={4} style={fill('mon')} />
+        <rect x={-6} y={-44} width={50} height={36} rx={4} fill="none" stroke="#22d3ee" strokeOpacity={0.35} strokeWidth={1} />
         <defs>
           <clipPath id={`screen-${id}`}><rect x={0} y={0} width={38} height={28} rx={2} /></clipPath>
         </defs>
         <g transform="translate(0 -40)"><CodeLines id={id} /></g>
-        <circle cx={19} cy={-6} r={1} fill="#4ade80" />
+        <circle cx={19} cy={-6} r={1.2} fill="#4ade80" filter="url(#soft)" />
+      </g>
+      {/* desk lamp: warm pool on the right */}
+      <ellipse cx={44} cy={-25} rx={26} ry={7} fill="url(#g-warm)" opacity={0.75} />
+      <g transform="translate(52 -30)">
+        <ellipse cx={0} cy={0} rx={6} ry={2} fill="#1f2438" />
+        <path d="M0,-1 L3,-17 L-4,-22" stroke="#2b3048" strokeWidth={2} fill="none" strokeLinecap="round" />
+        <circle cx={-5} cy={-22} r={14} fill="url(#g-warm)" opacity={0.55} />
+        <path d="M-12,-19 L-2,-27 L2,-17 Z" fill="#f59e0b" stroke="#fbbf24" strokeWidth={0.6} />
+        <ellipse cx={-5.5} cy={-18} rx={5.5} ry={2} fill="#fef3c7" className="o-led" />
+        <path d="M-11,-17 L0,-17 L12,1 L-22,1 Z" fill="url(#g-warm)" opacity={0.8} />
       </g>
       {/* keyboard + mug + tiny plant */}
       <rect x={4} y={-31} width={30} height={4} rx={1.5} style={fill('kb')} />
@@ -339,7 +357,8 @@ function MeetingTable() {
       {laptops.map((x, i) => (
         <g key={i} transform={`translate(${x} ${i % 2 ? 6 : -6})`}>
           <rect x={-9} y={-9} width={18} height={11} rx={1.5} style={fill('mon')} />
-          <rect x={-7.5} y={-7.5} width={15} height={8} rx={1} fill={['#38bdf8', '#a7f3d0', '#fda4af', '#fde68a'][i]} opacity={0.85} />
+          <ellipse cx={0} cy={-4} rx={20} ry={13} fill="url(#g-purple)" opacity={0.35} />
+          <rect x={-7.5} y={-7.5} width={15} height={8} rx={1} fill={['#22d3ee', '#4ade80', '#f472b6', '#c084fc'][i]} opacity={0.95} />
           <path d="M-11,3 L11,3 L8,6 L-8,6 Z" style={fill('kb')} />
         </g>
       ))}
@@ -359,9 +378,10 @@ function CoffeeCounter() {
       {/* coffee machine */}
       <g transform="translate(-46 -40)">
         <rect x={-16} y={-46} width={32} height={46} rx={5} style={fill('machine')} />
-        <rect x={-11} y={-40} width={22} height={9} rx={2} fill="#38bdf8" opacity={0.85} />
-        <circle cx={-6} cy={-24} r={2.2} fill="#f87171" />
-        <circle cx={1} cy={-24} r={2.2} fill="#4ade80" />
+        <ellipse cx={0} cy={-24} rx={34} ry={40} fill="url(#g-cyan)" opacity={0.3} />
+        <rect x={-11} y={-40} width={22} height={9} rx={2} fill="#22d3ee" opacity={0.95} filter="url(#soft)" />
+        <circle cx={-6} cy={-24} r={2.4} fill="#f87171" className="o-led" filter="url(#soft)" />
+        <circle cx={1} cy={-24} r={2.4} fill="#4ade80" filter="url(#soft)" />
         <rect x={-9} y={-16} width={18} height={4} rx={1} fill="#111" opacity={0.5} />
         <rect x={-7} y={-10} width={14} height={10} rx={2} style={fill('mug')} />
         <g className="o-steam">
@@ -372,7 +392,7 @@ function CoffeeCounter() {
       <rect x={14} y={-52} width={9} height={12} rx={2} style={fill('mug')} />
       <rect x={28} y={-50} width={9} height={10} rx={2} fill="#f87171" />
       <rect x={42} y={-58} width={14} height={18} rx={4} fill="#fde68a" opacity={0.9} />
-      <text x={0} y={16} textAnchor="middle" fontSize={8.5} style={{ ...fill('plate'), fontWeight: 600, letterSpacing: 0.6 }}>
+      <text x={0} y={16} textAnchor="middle" fontSize={8.5} fill="#fbbf24" style={{ fontWeight: 700, letterSpacing: 0.8 }} filter="url(#neon)" opacity={0.95}>
         COFFEE ☕
       </text>
     </g>
@@ -396,40 +416,86 @@ function Wall() {
           <rect key={`${i}-${j}`} x={((i * 97 + j * 53) % 800) } y={239 + j * 31} width={1.4} height={30} style={fill('floorLine')} opacity={0.6} />
         )),
       )}
-      {/* windows */}
+      {/* windows: night city */}
       {[40, 232].map((x, k) => (
         <g key={x} transform={`translate(${x} 32)`}>
           <rect x={-5} y={-5} width={160} height={110} rx={6} style={fill('frame')} />
-          <rect x={0} y={0} width={150} height={100} rx={3} fill="url(#sky)" />
-          <circle cx={k ? 40 : 112} cy={28} r={11} fill="#fde68a" opacity={0.9} />
-          <g className="o-cloud" opacity={0.85}>
-            <ellipse cx={34} cy={34} rx={20} ry={7} fill="#fff" />
-            <ellipse cx={48} cy={29} rx={13} ry={7} fill="#fff" />
-          </g>
-          <path d="M0,100 L0,82 L18,82 L18,70 L38,70 L38,88 L56,88 L56,60 L80,60 L80,92 L102,92 L102,74 L124,74 L124,86 L150,86 L150,100Z" fill="#8aa0c2" opacity={0.45} />
+          <rect x={0} y={0} width={150} height={100} rx={3} fill="url(#nightsky)" />
+          {/* stars */}
+          {(k === 0
+            ? [[12, 14, 1], [30, 8, 0.8], [48, 22, 0.7], [62, 10, 1.1], [20, 36, 0.7], [44, 42, 0.9]]
+            : [[14, 10, 0.8], [34, 24, 0.7], [52, 40, 0.9], [10, 40, 0.8], [92, 12, 0.7], [126, 36, 0.8]]
+          ).map(([sx, sy, sr], i) => (
+            <circle key={i} cx={sx} cy={sy} r={sr} fill="#fff" className={`o-tw${(i % 3) + 1}`} />
+          ))}
+          {/* moon (right window) */}
+          {k === 1 && (
+            <g transform="translate(112 26)">
+              <circle r={20} fill="url(#moonhalo)" />
+              <circle r={11} fill="#f8f1d0" />
+              <circle cx={-4} cy={-3} r={2.2} fill="#e6dcb0" opacity={0.7} />
+              <circle cx={3} cy={4} r={1.6} fill="#e6dcb0" opacity={0.6} />
+            </g>
+          )}
+          {/* skyline */}
+          {k === 0 ? (
+            <g>
+              <rect x={4} y={62} width={20} height={38} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={26} y={48} width={16} height={52} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={44} y={70} width={22} height={30} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={68} y={40} width={14} height={60} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={74} y={30} width={2} height={10} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={84} y={58} width={24} height={42} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={110} y={66} width={16} height={34} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={128} y={52} width={20} height={48} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              {[[8, 68], [16, 76], [8, 84], [30, 54], [30, 66], [36, 78], [48, 76], [58, 84], [72, 46], [72, 58], [72, 70], [72, 82],
+                [88, 64], [98, 72], [88, 82], [114, 72], [114, 84], [132, 58], [140, 66], [132, 78], [140, 90]].map(([wx, wy], i) => (
+                <rect key={i} x={wx} y={wy} width={3} height={4} fill={i % 4 === 0 ? '#f9a8d4' : i % 3 === 0 ? '#a5f3fc' : '#fde68a'} opacity={0.9} />
+              ))}
+            </g>
+          ) : (
+            <g>
+              <rect x={2} y={56} width={18} height={44} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={22} y={44} width={22} height={56} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={46} y={66} width={14} height={34} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={62} y={36} width={18} height={64} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={70} y={26} width={2} height={10} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <circle cx={71} cy={25} r={1.4} fill="#ef4444" className="o-fleet" />
+              <rect x={82} y={58} width={20} height={42} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={104} y={70} width={18} height={30} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              <rect x={124} y={50} width={24} height={50} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
+              {[[6, 62], [14, 70], [6, 80], [26, 50], [36, 58], [26, 66], [36, 78], [26, 88], [50, 72], [50, 84], [66, 42], [74, 50],
+                [66, 58], [74, 70], [66, 82], [86, 64], [94, 74], [86, 84], [108, 76], [116, 84], [128, 56], [138, 64], [128, 76], [140, 84]].map(([wx, wy], i) => (
+                <rect key={i} x={wx} y={wy} width={3} height={4} fill={i % 5 === 0 ? '#f9a8d4' : i % 3 === 0 ? '#a5f3fc' : '#fde68a'} opacity={0.9} />
+              ))}
+            </g>
+          )}
           <rect x={73} y={0} width={4} height={100} style={fill('frame')} />
           <rect x={0} y={48} width={150} height={4} style={fill('frame')} />
         </g>
       ))}
-      {/* wall clock */}
+      {/* wall clock ~02:07 */}
       <g transform="translate(468 66)">
+        <circle r={30} fill="url(#g-warm)" opacity={0.22} />
         <circle r={24} style={fill('frame')} />
-        <circle r={20} fill="#fff" />
+        <circle r={20} fill="#e8e6f5" />
         {Array.from({ length: 12 }).map((_, i) => (
-          <rect key={i} x={-0.8} y={-18} width={1.6} height={i % 3 === 0 ? 5 : 3} fill="#64748b" transform={`rotate(${i * 30})`} />
+          <rect key={i} x={-0.8} y={-18} width={1.6} height={i % 3 === 0 ? 5 : 3} fill="#475569" transform={`rotate(${i * 30})`} />
         ))}
-        <g className="o-min"><rect x={-1} y={-15} width={2} height={15} rx={1} fill="#334155" /></g>
-        <g className="o-hour"><rect x={-1.4} y={-10} width={2.8} height={10} rx={1.4} fill="#334155" /></g>
+        <g transform="rotate(0)"><rect x={-1} y={-15} width={2} height={15} rx={1} fill="#1e293b" /></g>
+        <g transform="rotate(60)"><rect x={-1.4} y={-10} width={2.8} height={10} rx={1.4} fill="#1e293b" /></g>
         <circle r={2} fill="#ef4444" />
       </g>
-      {/* kanban whiteboard */}
+      {/* kanban whiteboard, softly lit */}
       <g transform="translate(520 28)">
+        <ellipse cx={70} cy={44} rx={110} ry={75} fill="url(#g-cyan)" opacity={0.18} />
         <rect x={-4} y={-4} width={148} height={96} rx={5} style={fill('frame')} />
-        <rect width={140} height={88} rx={3} fill="#f8fafc" />
+        <rect width={140} height={88} rx={3} fill="#dfe3f2" />
+        <rect x={40} y={-7} width={60} height={4} rx={2} fill="#e0f2fe" filter="url(#soft)" />
         {['TODO', 'DOING', 'DONE'].map((c, i) => (
           <g key={c} transform={`translate(${6 + i * 45} 6)`}>
-            <text x={20} y={8} fontSize={7} fontWeight={700} textAnchor="middle" fill="#64748b">{c}</text>
-            <line x1={0} y1={12} x2={40} y2={12} stroke="#cbd5e1" strokeWidth={1} />
+            <text x={20} y={8} fontSize={7} fontWeight={700} textAnchor="middle" fill="#334155">{c}</text>
+            <line x1={0} y1={12} x2={40} y2={12} stroke="#94a3b8" strokeWidth={1} />
             {Array.from({ length: i === 1 ? 2 : i === 0 ? 3 : 2 }).map((_, k) => (
               <g key={k} className={i === 1 && k === 1 ? 'o-note' : undefined}>
                 <rect x={2} y={16 + k * 22} width={36} height={18} rx={2} fill={['#fde68a', '#bbf7d0', '#fbcfe8', '#bae6fd'][(i + k) % 4]} />
@@ -440,12 +506,20 @@ function Wall() {
           </g>
         ))}
       </g>
-      {/* sign */}
+      {/* AGENT neon sign */}
       <g transform="translate(652 34)">
-        <rect width={132} height={34} rx={6} style={fill('frame')} />
-        <text x={66} y={15} textAnchor="middle" fontSize={11} fontWeight={800} letterSpacing={1.4} fill="#fff">AGENT</text>
-        <text x={66} y={27} textAnchor="middle" fontSize={8.5} fontWeight={600} letterSpacing={2.2} fill="#fff" opacity={0.75}>AI OFFICE</text>
+        <rect x={-22} y={-20} width={176} height={74} rx={20} fill="url(#g-pink)" opacity={0.45} />
+        <g className="o-neon">
+          <rect width={132} height={34} rx={6} fill="#0a0c1e" stroke="#22d3ee" strokeWidth={1.4} />
+          <rect x={3} y={3} width={126} height={28} rx={4} fill="none" stroke="#22d3ee" strokeWidth={0.6} opacity={0.5} />
+        </g>
+        <text x={66} y={16} textAnchor="middle" fontSize={13} fontWeight={800} letterSpacing={2.6} fill="#f472b6" filter="url(#neon)" className="o-neon">AGENT</text>
+        <text x={66} y={16} textAnchor="middle" fontSize={13} fontWeight={800} letterSpacing={2.6} fill="#ffe4f6">AGENT</text>
+        <text x={66} y={28} textAnchor="middle" fontSize={8} fontWeight={700} letterSpacing={2.6} fill="#a5f3fc" filter="url(#soft)">AI OFFICE</text>
+        <text x={66} y={28} textAnchor="middle" fontSize={8} fontWeight={700} letterSpacing={2.6} fill="#e0fbff">AI OFFICE</text>
       </g>
+      {/* neon strip along the baseboard */}
+      <rect x={0} y={204.5} width={W} height={2.2} fill="url(#rgb)" filter="url(#soft)" opacity={0.85} />
       {/* meeting rug */}
       <ellipse cx={420} cy={428} rx={190} ry={62} style={fill('rug')} />
       <ellipse cx={420} cy={428} rx={176} ry={54} fill="none" strokeWidth={2} strokeDasharray="6 5" style={stroke('rugLine')} />
@@ -462,11 +536,11 @@ function Character({ a }: { a: AgentDef }) {
       <ellipse data-part="shadow" cx={0} cy={2} rx={17} ry={5} fill="rgba(0,0,0,.2)" />
       {/* legs */}
       <g data-part="legL">
-        <rect x={-5} y={0} width={10} height={26} rx={4.5} fill="#3b4254" />
+        <rect x={-5} y={0} width={10} height={26} rx={4.5} fill="#4a5375" />
         <rect x={-7} y={22} width={14} height={8} rx={4} fill="#f8fafc" />
       </g>
       <g data-part="legR">
-        <rect x={-5} y={0} width={10} height={26} rx={4.5} fill="#3b4254" />
+        <rect x={-5} y={0} width={10} height={26} rx={4.5} fill="#4a5375" />
         <rect x={-7} y={22} width={14} height={8} rx={4} fill="#f8fafc" />
       </g>
       <g data-part="body">
@@ -475,7 +549,7 @@ function Character({ a }: { a: AgentDef }) {
           <rect x={-4.5} y={-1} width={9} height={26} rx={4.5} fill={a.dark} />
           <circle cx={0} cy={25} r={5} fill={skin} />
         </g>
-        <rect x={-15} y={-57} width={30} height={36} rx={11} fill={a.color} />
+        <rect x={-15} y={-57} width={30} height={36} rx={11} fill={a.color} stroke={a.id === 'grok' || a.id === 'cursor' ? '#6b7cb8' : 'none'} strokeWidth={1.2} />
         <rect x={-15} y={-31} width={30} height={5} fill="rgba(0,0,0,.18)" />
         <path d="M-6,-57 L0,-49 L6,-57 Z" fill="#fff" opacity={0.85} />
         <g data-part="armR">
@@ -493,7 +567,8 @@ function Character({ a }: { a: AgentDef }) {
             <image href={a.logo} x={-33} y={-35} width={66} height={66} />
           ) : (
             <>
-              <circle r={27} fill="#fff" stroke={a.id === 'grok' ? '#555' : a.color} strokeWidth={4} />
+              <circle r={30} fill="url(#g-cyan)" opacity={a.id === 'grok' || a.id === 'cursor' ? 0.55 : 0.3} />
+              <circle r={27} fill="#fff" stroke={a.id === 'grok' || a.id === 'cursor' ? '#7dd3fc' : a.color} strokeWidth={4} />
               <circle r={22.5} fill="#fff" />
               <image
                 href={a.logo}
@@ -697,17 +772,11 @@ function useOfficeLoop(root: React.RefObject<SVGSVGElement | null>, caption: Rea
 }
 
 const PALETTE_CSS = `
-.office-scene{
-  --o-wall:#e9eff8;--o-wall2:#dde6f3;--o-base:#c9d5e6;--o-floor:#efe6d8;--o-floorLine:#dfd3c0;
-  --o-frame:#6b7a99;--o-desk:#c58f5f;--o-deskTop:#e1b88a;--o-deskLine:#b17a4b;--o-mon:#2c3447;--o-kb:#4b5568;
-  --o-mug:#fff;--o-plate:#6b4a2d;--o-chair:#4b5563;--o-chair2:#667085;--o-pot:#b9714a;--o-leaf:#3f9a5e;--o-leaf2:#2f7d4a;
-  --o-machine:#4b5563;--o-rug:rgba(169,155,203,.28);--o-rugLine:rgba(126,109,170,.55);
-}
-.dark .office-scene{
-  --o-wall:#232938;--o-wall2:#1d2230;--o-base:#171b27;--o-floor:#2a2823;--o-floorLine:#37342d;
-  --o-frame:#3b4560;--o-desk:#8a5f3d;--o-deskTop:#a97b53;--o-deskLine:#744c2d;--o-mon:#0e121c;--o-kb:#2a3142;
-  --o-mug:#e5e7eb;--o-plate:#e8cfae;--o-chair:#2a303d;--o-chair2:#3a4252;--o-pot:#8f5538;--o-leaf:#2f8050;--o-leaf2:#23663e;
-  --o-machine:#2f3644;--o-rug:rgba(169,155,203,.2);--o-rugLine:rgba(169,155,203,.5);
+.office-scene,.dark .office-scene{
+  --o-wall:#262d58;--o-wall2:#1f2650;--o-base:#2c3568;--o-floor:#1a2046;--o-floorLine:#272e5c;
+  --o-frame:#3a4578;--o-desk:#4f3a2b;--o-deskTop:#6b4c36;--o-deskLine:#3d2c20;--o-mon:#0b0e1a;--o-kb:#232a40;
+  --o-mug:#f1f5f9;--o-plate:#d7defa;--o-chair:#262d4d;--o-chair2:#333c66;--o-pot:#6e4634;--o-leaf:#2a7a55;--o-leaf2:#1f5d40;
+  --o-machine:#262c44;--o-rug:rgba(129,110,220,.2);--o-rugLine:rgba(120,220,255,.4);
 }
 .office-scene .o-scroll{animation:o-scroll 6s linear infinite}
 @keyframes o-scroll{from{transform:translateY(0)}to{transform:translateY(-50px)}}
@@ -722,6 +791,16 @@ const PALETTE_CSS = `
 @keyframes o-rot{to{transform:rotate(360deg)}}
 .office-scene .o-min,.office-scene .o-hour{transform-box:view-box;transform-origin:0 0}
 .office-scene .o-note{animation:o-note 7s ease-in-out infinite}
+.office-scene .o-tw1{animation:o-tw 3.1s ease-in-out infinite}
+.office-scene .o-tw2{animation:o-tw 4.3s ease-in-out -1.4s infinite}
+.office-scene .o-tw3{animation:o-tw 2.6s ease-in-out -.7s infinite}
+@keyframes o-tw{0%,100%{opacity:.95}50%{opacity:.2}}
+.office-scene .o-neon{animation:o-neon 6s ease-in-out infinite}
+@keyframes o-neon{0%,100%{opacity:1}46%{opacity:.95}48%{opacity:.55}50%{opacity:.95}52%{opacity:.7}54%{opacity:1}}
+.office-scene .o-led{animation:o-led 2s ease-in-out infinite}
+@keyframes o-led{0%,100%{opacity:1}50%{opacity:.45}}
+.office-scene .o-fleet{animation:o-fleet 9s ease-in-out infinite}
+@keyframes o-fleet{0%,100%{opacity:.55}50%{opacity:1}}
 @keyframes o-note{0%,100%{transform:translateX(0)}50%{transform:translateX(3px)}}
 @media (prefers-reduced-motion: reduce){
   .office-scene *{animation:none !important}
@@ -749,7 +828,7 @@ export default function Agents() {
         </div>
 
         {/* Office scene */}
-        <div className="max-w-5xl mx-auto rounded-2xl shadow-2xl border-4 border-neutral-300 dark:border-neutral-700 overflow-hidden bg-neutral-100 dark:bg-neutral-800">
+        <div className="max-w-5xl mx-auto rounded-2xl shadow-2xl border-4 border-indigo-300/60 dark:border-indigo-500/30 overflow-hidden bg-[#10142a]">
           <div className="overflow-x-auto">
             <svg
               ref={svgRef}
@@ -760,10 +839,54 @@ export default function Agents() {
               fontFamily="'Sarabun','Inter Variable',system-ui,sans-serif"
             >
               <defs>
-                <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stopColor="#8ec5ff" />
-                  <stop offset="1" stopColor="#dff0ff" />
+                <linearGradient id="nightsky" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="#070a22" />
+                  <stop offset="0.55" stopColor="#161b4a" />
+                  <stop offset="1" stopColor="#2d2a66" />
                 </linearGradient>
+                <radialGradient id="moonhalo">
+                  <stop offset="0" stopColor="#fef9c3" stopOpacity="0.55" />
+                  <stop offset="1" stopColor="#fef9c3" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id="g-cyan">
+                  <stop offset="0" stopColor="#22d3ee" stopOpacity="0.55" />
+                  <stop offset="0.6" stopColor="#38bdf8" stopOpacity="0.18" />
+                  <stop offset="1" stopColor="#38bdf8" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id="g-warm">
+                  <stop offset="0" stopColor="#fcd34d" stopOpacity="0.7" />
+                  <stop offset="0.55" stopColor="#f59e0b" stopOpacity="0.25" />
+                  <stop offset="1" stopColor="#f59e0b" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id="g-pink">
+                  <stop offset="0" stopColor="#f472b6" stopOpacity="0.55" />
+                  <stop offset="1" stopColor="#a855f7" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id="g-purple">
+                  <stop offset="0" stopColor="#a855f7" stopOpacity="0.6" />
+                  <stop offset="1" stopColor="#7c3aed" stopOpacity="0" />
+                </radialGradient>
+                <linearGradient id="rgb" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0" stopColor="#22d3ee" />
+                  <stop offset="0.35" stopColor="#a855f7" />
+                  <stop offset="0.65" stopColor="#f472b6" />
+                  <stop offset="1" stopColor="#22d3ee" />
+                </linearGradient>
+                <linearGradient id="vig" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="#03040f" stopOpacity="0.18" />
+                  <stop offset="0.4" stopColor="#03040f" stopOpacity="0" />
+                  <stop offset="0.75" stopColor="#03040f" stopOpacity="0.05" />
+                  <stop offset="1" stopColor="#03040f" stopOpacity="0.22" />
+                </linearGradient>
+                <radialGradient id="vig-r">
+                  <stop offset="0.6" stopColor="#03040f" stopOpacity="0" />
+                  <stop offset="1" stopColor="#03040f" stopOpacity="0.3" />
+                </radialGradient>
+                <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.4" /></filter>
+                <filter id="neon" x="-40%" y="-60%" width="180%" height="220%">
+                  <feGaussianBlur stdDeviation="1.8" result="b" />
+                  <feMerge><feMergeNode in="b" /><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+                </filter>
               </defs>
               <Wall />
               {/* depth-sorted furniture + characters */}
@@ -790,6 +913,11 @@ export default function Agents() {
                   <text y={2.5} textAnchor="middle" fontSize={8.5} fontWeight={700} fill="#fff">{a.name}</text>
                 </g>
               ))}
+              {/* night vignette */}
+              <g style={{ pointerEvents: 'none' }}>
+                <rect x={0} y={0} width={W} height={H} fill="url(#vig)" />
+                <rect x={0} y={0} width={W} height={H} fill="url(#vig-r)" />
+              </g>
               {/* speech bubbles (always on top) */}
               {agents.map((a) => (
                 <g key={`b${a.id}`} data-bubble={a.id} opacity={0}>
@@ -801,7 +929,7 @@ export default function Agents() {
               ))}
             </svg>
           </div>
-          <div className="px-4 py-2 text-center text-sm font-medium text-neutral-700 dark:text-neutral-200 bg-white/70 dark:bg-neutral-900/60 border-t border-neutral-200 dark:border-neutral-700">
+          <div className="px-4 py-2 text-center text-sm font-medium text-indigo-100 bg-[#0b0e22] border-t border-indigo-500/30">
             <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-2 align-middle" />
             <span ref={capRef}>กำลังเขียนโค้ด · Coding at desks</span>
             {reduce && <span className="ml-2 text-xs text-neutral-500">(reduced motion: static)</span>}
