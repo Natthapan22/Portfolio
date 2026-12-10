@@ -14,7 +14,6 @@ export const routes = [
   { to: '/experience', label: 'Journey', n: '05' },
   { to: '/agents', label: 'AI Team', n: '06' },
   { to: '/contact', label: 'Contact', n: '07' },
-
 ]
 
 export function Nav() {
