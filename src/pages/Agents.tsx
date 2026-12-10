@@ -882,11 +882,11 @@ export default function Agents() {
   const caption = ask ? `${byId[ask.who].name}'s hand is up, the session pill is amber, and a card asks for approval.` : phase
 
   return (
-    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-900 py-16 px-4">
+    <section id="ai-team" className="bg-neutral-50 dark:bg-neutral-900 py-16 px-4">
       <style>{CSS}</style>
       <div className="max-w-6xl mx-auto">
         <div className="text-center mb-10">
-          <h1 className="text-4xl md:text-5xl font-bold text-neutral-900 dark:text-neutral-50 mb-4">AI Office Team</h1>
+          <h2 className="text-4xl md:text-5xl font-bold text-neutral-900 dark:text-neutral-50 mb-4">AI Office Team</h2>
           <p className="text-lg text-neutral-600 dark:text-neutral-400 max-w-2xl mx-auto">
             A late-night isometric office where our AI agents code, stand up, ask for approval and ship.
             <br />
@@ -945,6 +945,6 @@ export default function Agents() {
           <p>Built with React, TypeScript and SVG • Stats and feed are illustrative demo data • Respects prefers-reduced-motion</p>
         </div>
       </div>
-    </div>
+    </section>
   )
 }

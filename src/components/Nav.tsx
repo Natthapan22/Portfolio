@@ -12,8 +12,7 @@ export const routes = [
   { to: '/skills', label: 'Skills', n: '03' },
   { to: '/projects', label: 'Projects', n: '04' },
   { to: '/experience', label: 'Journey', n: '05' },
-  { to: '/agents', label: 'AI Team', n: '06' },
-  { to: '/contact', label: 'Contact', n: '07' },
+  { to: '/contact', label: 'Contact', n: '06' },
 ]
 
 export function Nav() {

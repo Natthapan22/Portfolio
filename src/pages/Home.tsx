@@ -1,6 +1,6 @@
 import { motion, useScroll, useTransform } from 'framer-motion'
 import { ArrowRight, Boxes, Code2, Container, Cloud, GitBranch, Headset, Terminal, Users } from 'lucide-react'
-import { useRef } from 'react'
+import { lazy, Suspense, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import heroImg from '../assets/hero.webp'
 import { Button } from '../components/Button'
@@ -11,6 +11,8 @@ import { Reveal, SplitWords } from '../components/Reveal'
 import { Tilt } from '../components/Tilt'
 import { profile } from '../data/profile'
 import { projects } from '../data/projects'
+
+const AgentOffice = lazy(() => import('./Agents'))
 
 function Hero() {
   const ref = useRef<HTMLElement>(null)
@@ -172,6 +174,7 @@ export default function Home() {
     <>
       <Hero />
       <Statement />
+      <Suspense fallback={<div className="min-h-[60vh]" />}><AgentOffice /></Suspense>
       <Marquee />
       <div className="h-28 sm:h-36" />
       <Featured />
