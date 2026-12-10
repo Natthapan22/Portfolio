@@ -47,8 +47,8 @@ function AnimatedRoutes() {
           <Route path="/projects/:slug" element={p(<ProjectDetail />)} />
           <Route path="/experience" element={p(<Experience />)} />
           <Route path="/contact" element={p(<Contact />)} />
-                    <Route path="/agents" element={p(<Agents />)} />
-<Route path="*" element={p(<NotFound />)} />
+          <Route path="/agents" element={p(<Agents />)} />
+          <Route path="*" element={p(<NotFound />)} />
         </Routes>
       </Suspense>
     </AnimatePresence>
