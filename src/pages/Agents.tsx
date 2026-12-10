@@ -443,7 +443,7 @@ function Wall() {
       {/* sign */}
       <g transform="translate(652 34)">
         <rect width={132} height={34} rx={6} style={fill('frame')} />
-        <text x={66} y={15} textAnchor="middle" fontSize={11} fontWeight={800} letterSpacing={1.4} fill="#fff">SUPERSIX</text>
+        <text x={66} y={15} textAnchor="middle" fontSize={11} fontWeight={800} letterSpacing={1.4} fill="#fff">AGENT</text>
         <text x={66} y={27} textAnchor="middle" fontSize={8.5} fontWeight={600} letterSpacing={2.2} fill="#fff" opacity={0.75}>AI OFFICE</text>
       </g>
       {/* meeting rug */}
