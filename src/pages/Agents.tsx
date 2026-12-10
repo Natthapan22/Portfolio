@@ -1,5 +1,5 @@
 import { useReducedMotion } from 'framer-motion'
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import claudeLogo from '../assets/claude_6073.svg'
 import codexLogo from '../assets/codex_4264.svg'
 import cursorLogo from '../assets/cursor_d58d.svg'
@@ -7,747 +7,658 @@ import grokLogo from '../assets/grokbot_4134.svg'
 import dotImage from '../assets/dot.png'
 
 /* ------------------------------------------------------------------ */
-/*  AI Office – a fully coded SVG office with 5 walking AI agents.      */
-/*  Scene is 800 x 500 units; everything is animated from one rAF loop  */
-/*  that writes transforms straight to the DOM (no React re-renders).   */
+/*  AGENT · AI OFFICE                                                  */
+/*  An isometric pixel-art night office inside a dark app window.      */
+/*  One rAF loop moves the agents (direct DOM writes); the side panel  */
+/*  re-renders ~4x per second from the same timeline.                  */
 /* ------------------------------------------------------------------ */
 
-const W = 800
-const H = 520
-const LOOP = 70 // seconds for one full office "day"
-
-type Pt = { x: number; y: number }
 type AgentId = 'cursor' | 'claude' | 'codex' | 'grok' | 'dot'
+type Who = AgentId | 'boss'
+type G = { i: number; j: number }
 
-type AgentDef = {
-  id: AgentId
-  name: string
-  role: string
-  color: string // brand colour (ring + shirt)
-  dark: string // darker shade (sleeves)
-  logo: string
-  desk: number // index into DESKS
-}
+type AgentDef = { id: AgentId; name: string; role: string; color: string; dark: string; logo: string }
 
 const agents: AgentDef[] = [
-  { id: 'cursor', name: 'Cursor', role: 'Code editor agent', color: '#2b2b2f', dark: '#17171a', logo: cursorLogo, desk: 0 },
-  { id: 'claude', name: 'Claude', role: 'Reasoning & refactor', color: '#D97757', dark: '#b85f40', logo: claudeLogo, desk: 1 },
-  { id: 'codex', name: 'Codex', role: 'Code generation', color: '#7A9DFF', dark: '#5d7fe0', logo: codexLogo, desk: 2 },
-  { id: 'grok', name: 'Grok Bot', role: 'Team lead / DevOps', color: '#111111', dark: '#000000', logo: grokLogo, desk: 3 },
-  { id: 'dot', name: 'Dot', role: 'Ship-it mascot', color: '#86DC3D', dark: '#62b81f', logo: dotImage, desk: 4 },
+  { id: 'cursor', name: 'Cursor', role: 'Code editor agent', color: '#3a3f52', dark: '#262a38', logo: cursorLogo },
+  { id: 'claude', name: 'Claude', role: 'Reasoning & refactor', color: '#D97757', dark: '#b45f40', logo: claudeLogo },
+  { id: 'codex', name: 'Codex', role: 'Code generation', color: '#7A9DFF', dark: '#5b7be0', logo: codexLogo },
+  { id: 'grok', name: 'Grok Bot', role: 'Team lead / DevOps', color: '#20232e', dark: '#111318', logo: grokLogo },
+  { id: 'dot', name: 'Dot', role: 'Ship-it mascot', color: '#86DC3D', dark: '#5fae22', logo: dotImage },
 ]
+const byId = Object.fromEntries(agents.map((a) => [a.id, a])) as Record<AgentId, AgentDef>
 
-/* Desks: x = centre, y = front edge (base). Back row along the wall + one in front for Dot. */
-const DESKS: Pt[] = [
-  { x: 95, y: 262 },
-  { x: 225, y: 262 },
-  { x: 355, y: 262 },
-  { x: 485, y: 262 },
-  { x: 110, y: 430 },
-]
-const seatOf = (i: number): Pt => ({ x: DESKS[i].x + 16, y: DESKS[i].y - 4 })
-const exitOf = (i: number): Pt => ({ x: DESKS[i].x + 64, y: DESKS[i].y + (i === 4 ? 12 : 30) })
+/* ----------------------------- iso helpers ----------------------------- */
 
-/* Standing spots */
-const SPOTS: Record<string, Pt> = {
-  D0: seatOf(0), D1: seatOf(1), D2: seatOf(2), D3: seatOf(3), D4: seatOf(4),
-  M0: { x: 352, y: 388 }, // meeting table: back-left
-  M1: { x: 488, y: 388 }, // back-right
-  M2: { x: 288, y: 438 }, // left
-  M3: { x: 552, y: 438 }, // right
-  M4: { x: 420, y: 488 }, // front
-  C0: { x: 714, y: 282 }, // coffee
-  C1: { x: 764, y: 286 },
-  P1: { x: 304, y: 304 }, // visiting Codex's desk
+const VW = 545
+const VH = 404
+const N = 14 // tiles along i (to the lower right)
+const M = 12 // tiles along j (to the lower left)
+const HW = 20 // half tile width
+const HH = 10 // half tile height
+const OX = 250
+const OY = 120
+const WH = 100 // wall height
+
+const P = (i: number, j: number, z = 0): [number, number] => [OX + (i - j) * HW, OY + (i + j) * HH - z]
+const pts = (a: [number, number][]) => a.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+const wallL = (j0: number, j1: number, z0: number, z1: number) => pts([P(0, j0, z0), P(0, j1, z0), P(0, j1, z1), P(0, j0, z1)])
+const wallR = (i0: number, i1: number, z0: number, z1: number) => pts([P(i0, 0, z0), P(i1, 0, z0), P(i1, 0, z1), P(i0, 0, z1)])
+
+type BoxProps = { i: number; j: number; w: number; d: number; h: number; z?: number; top: string; left: string; right: string; line?: boolean }
+function Box({ i, j, w, d, h, z = 0, top, left, right, line = true }: BoxProps) {
+  const s = line ? { stroke: '#0a0c16', strokeOpacity: 0.55, strokeWidth: 0.6 } : {}
+  return (
+    <g>
+      <polygon points={pts([P(i, j + d, z + h), P(i + w, j + d, z + h), P(i + w, j + d, z), P(i, j + d, z)])} fill={left} {...s} />
+      <polygon points={pts([P(i + w, j, z + h), P(i + w, j + d, z + h), P(i + w, j + d, z), P(i + w, j, z)])} fill={right} {...s} />
+      <polygon points={pts([P(i, j, z + h), P(i + w, j, z + h), P(i + w, j + d, z + h), P(i, j + d, z + h)])} fill={top} {...s} />
+    </g>
+  )
 }
-/* Extra way-points when leaving / entering a spot so nobody walks through furniture */
-const VIA: Record<string, Pt[]> = {
-  M2: [{ x: 262, y: 448 }],
-  M3: [{ x: 578, y: 448 }],
-  M4: [{ x: 596, y: 490 }],
-}
-const deskIndex = (s: string) => (s[0] === 'D' ? Number(s[1]) : -1)
 
-/* Stays: each agent sits / stands somewhere from t0 to t1. In between they walk. */
+/* ------------------------------ timeline ------------------------------ */
+
+const LOOP = 64
+const SEATS: Record<AgentId, G> = {
+  cursor: { i: 4, j: 3.4 },
+  claude: { i: 6, j: 3.4 },
+  codex: { i: 5, j: 6.6 },
+  grok: { i: 9, j: 6.4 },
+  dot: { i: 11, j: 9.6 },
+}
+const SPOTS: Record<string, G> = {
+  ...Object.fromEntries(Object.entries(SEATS).map(([k, v]) => [`S_${k}`, v])),
+  W0: { i: 4.3, j: 1.5 },
+  W1: { i: 5.5, j: 1.3 },
+  W2: { i: 6.7, j: 1.5 },
+  K0: { i: 11.3, j: 1.7 },
+  K1: { i: 12.3, j: 1.5 },
+  PR: { i: 1.5, j: 9.9 },
+}
+/* Path from each spot to the main aisle (j = 2.4); routes are joined along the aisle. */
+const TO_AISLE: Record<string, G[]> = {
+  S_cursor: [{ i: 4, j: 3.4 }, { i: 4, j: 2.4 }],
+  S_claude: [{ i: 6, j: 3.4 }, { i: 6, j: 2.4 }],
+  S_codex: [{ i: 5, j: 6.6 }, { i: 7.6, j: 6.6 }, { i: 7.6, j: 2.4 }],
+  S_grok: [{ i: 9, j: 6.4 }, { i: 7.6, j: 6.4 }, { i: 7.6, j: 2.4 }],
+  S_dot: [{ i: 11, j: 9.6 }, { i: 7.6, j: 9.6 }, { i: 7.6, j: 2.4 }],
+  W0: [{ i: 4.3, j: 1.5 }, { i: 4.3, j: 2.4 }],
+  W1: [{ i: 5.5, j: 1.3 }, { i: 5.5, j: 2.4 }],
+  W2: [{ i: 6.7, j: 1.5 }, { i: 6.7, j: 2.4 }],
+  K0: [{ i: 11.3, j: 1.7 }, { i: 11.3, j: 2.4 }],
+  K1: [{ i: 12.3, j: 1.5 }, { i: 12.3, j: 2.4 }],
+  PR: [{ i: 1.5, j: 9.9 }, { i: 1.5, j: 9.6 }, { i: 7.6, j: 9.6 }, { i: 7.6, j: 2.4 }],
+}
+
 type Stay = { a: number; b: number; spot: string }
 const STAYS: Record<AgentId, Stay[]> = {
-  cursor: [
-    { a: 0, b: 12.5, spot: 'D0' },
-    { a: 18, b: 35, spot: 'M0' },
-    { a: 40.5, b: LOOP, spot: 'D0' },
-  ],
-  claude: [
-    { a: 0, b: 10.5, spot: 'D1' },
-    { a: 18, b: 35, spot: 'M1' },
-    { a: 40, b: 53, spot: 'D1' },
-    { a: 57, b: 65.5, spot: 'P1' },
-    { a: 69.5, b: LOOP, spot: 'D1' },
-  ],
-  codex: [
-    { a: 0, b: 13.5, spot: 'D2' },
-    { a: 19, b: 35.5, spot: 'M2' },
-    { a: 42, b: LOOP, spot: 'D2' },
-  ],
+  cursor: [{ a: 0, b: 14, spot: 'S_cursor' }, { a: 18.5, b: 30, spot: 'W0' }, { a: 33.5, b: LOOP, spot: 'S_cursor' }],
+  claude: [{ a: 0, b: 14.5, spot: 'S_claude' }, { a: 18, b: 30.5, spot: 'W1' }, { a: 34, b: LOOP, spot: 'S_claude' }],
+  codex: [{ a: 0, b: 15, spot: 'S_codex' }, { a: 19.5, b: 27, spot: 'K1' }, { a: 31, b: LOOP, spot: 'S_codex' }],
   grok: [
-    { a: 0, b: 11, spot: 'D3' },
-    { a: 17.5, b: 34.5, spot: 'M3' },
-    { a: 41, b: 52, spot: 'C0' },
-    { a: 58, b: LOOP, spot: 'D3' },
+    { a: 0, b: 13.5, spot: 'S_grok' },
+    { a: 18, b: 30, spot: 'W2' },
+    { a: 34.5, b: 56, spot: 'S_grok' },
+    { a: 59.5, b: 60.5, spot: 'K0' },
+    { a: 63.8, b: LOOP, spot: 'S_grok' },
   ],
-  dot: [
-    { a: 0, b: 11.5, spot: 'D4' },
-    { a: 17.5, b: 34.5, spot: 'M4' },
-    { a: 41, b: 52, spot: 'C1' },
-    { a: 59.5, b: LOOP, spot: 'D4' },
-  ],
+  dot: [{ a: 0, b: 17, spot: 'S_dot' }, { a: 22, b: 28, spot: 'PR' }, { a: 33, b: LOOP, spot: 'S_dot' }],
 }
 
-/* Speech bubbles: [start, duration, text] */
+type Kind = 'tool' | 'fail' | 'ok' | 'chat' | 'user' | 'ask' | 'approve'
+type FeedEv = { t: number; who: Who; text: string; kind: Kind }
+const FEED: FeedEv[] = [
+  { t: 0.6, who: 'claude', text: '⚡ reading officeReducer.ts', kind: 'tool' },
+  { t: 2.4, who: 'codex', text: "⚡ searching for 'Date.now()'", kind: 'tool' },
+  { t: 4.2, who: 'cursor', text: '⚡ editing src/office/officeReducer.ts', kind: 'tool' },
+  { t: 6.0, who: 'grok', text: '⚡ running: npx vitest run tests/officeReducer.test.ts', kind: 'tool' },
+  { t: 8.6, who: 'grok', text: '❌ failed: Bash — Exit code 1', kind: 'fail' },
+  { t: 10.2, who: 'dot', text: 'who broke the build? 🐸', kind: 'chat' },
+  { t: 12.0, who: 'boss', text: 'Ship the invoice rounding fix to production', kind: 'user' },
+  { t: 14.2, who: 'grok', text: 'stand-up at the whiteboard, 2 min', kind: 'chat' },
+  { t: 21.4, who: 'claude', text: 'rounding bug is in toFixed() — on it', kind: 'chat' },
+  { t: 22.5, who: 'dot', text: '🖨 printing release checklist', kind: 'tool' },
+  { t: 24.0, who: 'codex', text: '☕ refill at the water cooler', kind: 'chat' },
+  { t: 24.2, who: 'cursor', text: "I'll pair on the reducer test", kind: 'chat' },
+  { t: 28.0, who: 'grok', text: '⚡ reading tests/officeReducer.test.ts', kind: 'tool' },
+  { t: 34.5, who: 'claude', text: '⚡ editing src/billing/invoice.ts', kind: 'tool' },
+  { t: 36.5, who: 'codex', text: '⚡ running: npx vitest run', kind: 'tool' },
+  { t: 39.0, who: 'codex', text: '✅ passed: 42/42 tests', kind: 'ok' },
+  { t: 40.0, who: 'claude', text: '✋ needs approval: git push origin fix/invoice-rounding', kind: 'ask' },
+  { t: 45.5, who: 'boss', text: 'approved ✅', kind: 'approve' },
+  { t: 46.5, who: 'claude', text: '⚡ running: bun run deploy:prod', kind: 'tool' },
+  { t: 49.5, who: 'claude', text: '🚀 deployed fix/invoice-rounding', kind: 'ok' },
+  { t: 51.0, who: 'dot', text: '✋ needs approval: post release note to #office-general', kind: 'ask' },
+  { t: 55.0, who: 'boss', text: 'approved ✅', kind: 'approve' },
+  { t: 56.0, who: 'dot', text: '🎉 shipped! release note posted', kind: 'ok' },
+  { t: 57.0, who: 'grok', text: '☕ coffee break', kind: 'chat' },
+  { t: 61.0, who: 'cursor', text: '⚡ reading next ticket', kind: 'tool' },
+]
+
+type Approval = { who: AgentId; a: number; b: number; cmd: string }
+const APPROVALS: Approval[] = [
+  { who: 'claude', a: 40, b: 45.5, cmd: 'git push origin fix/invoice-rounding' },
+  { who: 'dot', a: 51, b: 55, cmd: 'post release note → #office-general' },
+]
+
 const SAY: Record<AgentId, [number, number, string][]> = {
-  cursor: [
-    [2.5, 3, 'กำลัง commit…'],
-    [21.2, 2.5, 'PR พร้อมรีวิว'],
-    [44, 3, 'แก้ syntax แล้ว ✓'],
-    [66, 2.5, 'Code looks good!'],
-  ],
-  claude: [
-    [5.5, 3, 'เขียน test เพิ่ม'],
-    [23.8, 2.5, 'Refactored!'],
-    [49, 2.8, 'ขอ review ก่อนนะ'],
-    [57.8, 2.8, 'ช่วยดู API หน่อย?'],
-    [63, 2.2, 'ขอบคุณ 🙏'],
-  ],
-  codex: [
-    [8, 3, 'Generating…'],
-    [26.4, 2.5, 'API ready ⚡'],
-    [47, 3, 'optimize แล้ว'],
-    [60.6, 2.5, 'ได้เลย! ส่งมา'],
-  ],
-  grok: [
-    [9, 2.4, 'CI passed ✓'],
-    [18.6, 2.5, 'Stand-up! ประชุมเช้า'],
-    [31.6, 2.5, 'Ship it! 🚀'],
-    [42.5, 3, '☕ กาแฟก่อน'],
-    [48.5, 3, 'rollback ได้ทุกเมื่อ'],
-  ],
-  dot: [
-    [4, 3, 'Ship it! 🎉'],
-    [29, 2.5, 'High five! 🙌'],
-    [45.5, 3, 'ขอ latte ด้วย!'],
-    [62, 3, 'ทำได้ดีมาก 👍'],
-  ],
+  cursor: [[4.4, 2.4, 'editing…'], [24.2, 2.6, "I'll pair 👍"], [61, 2.4, 'next ticket']],
+  claude: [[0.8, 2.4, 'reading…'], [21.4, 2.6, 'toFixed() bug'], [49.6, 2.6, 'deployed 🚀']],
+  codex: [[2.6, 2.4, 'grep Date.now()'], [24, 2.4, '☕ refill'], [39, 2.6, '42/42 ✓']],
+  grok: [[8.8, 2.4, 'exit code 1 😩'], [18.6, 2.6, 'stand-up!'], [27, 2.6, 'ship today'], [59.6, 1.6, '☕']],
+  dot: [[10.2, 2.6, 'who broke it?'], [22.6, 2.5, 'printing…'], [56, 2.6, 'shipped! 🎉']],
 }
 
 const PHASES: [number, string][] = [
-  [0, 'กำลังเขียนโค้ด · Coding at desks'],
-  [12, 'เดินไปประชุม · Heading to stand-up'],
-  [18, 'ประชุมเช้า · Stand-up meeting'],
-  [35, 'กลับไปทำงาน · Back to work'],
-  [41, 'พักกาแฟ · Coffee break'],
-  [57, 'ช่วยกันรีวิว · Pair review'],
-  [65.5, 'ปิดงาน · Wrapping up'],
+  [0, '02:00 — heads-down coding, the reducer test just failed'],
+  [14, 'Stand-up at the whiteboard'],
+  [31, 'Back at the desks, fixing the rounding bug'],
+  [45.5, 'Approved — deploying the fix'],
+  [55, 'Shipped. Coffee break.'],
 ]
 
-/* ---------------------------- path helpers ----------------------------- */
+/* ---------------------------- motion helpers ---------------------------- */
 
-const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
+const gd = (a: G, b: G) => Math.hypot(a.i - b.i, a.j - b.j)
+const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v))
+const mod = (t: number) => ((t % LOOP) + LOOP) % LOOP
 
-function routeBetween(from: string, to: string): Pt[] {
-  const pts: Pt[] = [SPOTS[from]]
-  const fi = deskIndex(from)
-  if (fi >= 0) pts.push(exitOf(fi))
-  else if (VIA[from]) pts.push(...VIA[from])
-  const ti = deskIndex(to)
-  const tail: Pt[] = []
-  if (ti >= 0) tail.push(exitOf(ti))
-  else if (VIA[to]) tail.push(...[...VIA[to]].reverse())
-  pts.push(...tail, SPOTS[to])
-  return pts
-}
-
-function pointOnRoute(route: Pt[], p: number): { pt: Pt; len: number; at: number } {
-  const segs: number[] = []
-  let total = 0
-  for (let i = 1; i < route.length; i++) {
-    const d = dist(route[i - 1], route[i])
-    segs.push(d)
-    total += d
-  }
-  let target = p * total
-  for (let i = 0; i < segs.length; i++) {
-    if (target <= segs[i] || i === segs.length - 1) {
-      const u = segs[i] === 0 ? 0 : Math.min(1, target / segs[i])
-      return {
-        pt: { x: route[i].x + (route[i + 1].x - route[i].x) * u, y: route[i].y + (route[i + 1].y - route[i].y) * u },
-        len: total,
-        at: p * total,
-      }
+function route(from: string, to: string): G[] {
+  const r = [...TO_AISLE[from], ...[...TO_AISLE[to]].reverse()]
+  // drop duplicates and back-and-forth spikes
+  let changed = true
+  while (changed) {
+    changed = false
+    for (let k = 1; k < r.length; k++) {
+      if (gd(r[k], r[k - 1]) < 1e-6) { r.splice(k, 1); changed = true; break }
+      if (k < r.length - 1 && gd(r[k - 1], r[k + 1]) < 1e-6) { r.splice(k, 2); changed = true; break }
     }
-    target -= segs[i]
   }
-  return { pt: route[route.length - 1], len: total, at: total }
+  return r
 }
 
-const ease = (p: number) => {
-  const s = p * p * (3 - 2 * p)
-  return 0.45 * p + 0.55 * s
+function along(r: G[], p: number) {
+  const seg: number[] = []
+  let tot = 0
+  for (let k = 1; k < r.length; k++) { const d = gd(r[k - 1], r[k]); seg.push(d); tot += d }
+  let left = p * tot
+  for (let k = 0; k < seg.length; k++) {
+    if (left <= seg[k] || k === seg.length - 1) {
+      const u = seg[k] ? clamp(left / seg[k]) : 0
+      return { g: { i: r[k].i + (r[k + 1].i - r[k].i) * u, j: r[k].j + (r[k + 1].j - r[k].j) * u }, at: p * tot }
+    }
+    left -= seg[k]
+  }
+  return { g: r[r.length - 1], at: tot }
 }
 
-type Pose = {
-  x: number
-  y: number
-  walking: boolean
-  stride: number // distance travelled while walking (for the leg cycle)
-  heading: number // -1 left, 1 right
-  spot: string
-  carry: boolean
-}
-
+type Pose = { g: G; walking: boolean; stride: number; spot: string }
 function poseOf(id: AgentId, tIn: number): Pose {
-  const t = ((tIn % LOOP) + LOOP) % LOOP
-  const stays = STAYS[id]
-  for (let i = 0; i < stays.length; i++) {
-    const s = stays[i]
-    if (t >= s.a && t <= s.b) {
-      const p = SPOTS[s.spot]
-      return { x: p.x, y: p.y, walking: false, stride: 0, heading: 0, spot: s.spot, carry: s.spot[0] === 'C' }
-    }
-  }
-  // between two stays
-  let prev = stays[stays.length - 1]
-  let next = stays[0]
-  for (let i = 0; i < stays.length - 1; i++) {
-    if (t > stays[i].b && t < stays[i + 1].a) {
-      prev = stays[i]
-      next = stays[i + 1]
-    }
-  }
-  const route = routeBetween(prev.spot, next.spot)
-  const p = Math.max(0, Math.min(1, (t - prev.b) / (next.a - prev.b)))
-  const r = pointOnRoute(route, ease(p))
-  const ahead = pointOnRoute(route, Math.min(1, ease(p) + 0.01)).pt
-  return {
-    x: r.pt.x,
-    y: r.pt.y,
-    walking: p > 0 && p < 1,
-    stride: r.at,
-    heading: Math.sign(ahead.x - r.pt.x),
-    spot: prev.spot,
-    carry: prev.spot[0] === 'C',
-  }
+  const t = mod(tIn)
+  const st = STAYS[id]
+  for (const s of st) if (t >= s.a && t <= s.b) return { g: SPOTS[s.spot], walking: false, stride: 0, spot: s.spot }
+  let prev = st[st.length - 1]
+  let next = st[0]
+  for (let k = 0; k < st.length - 1; k++) if (t > st[k].b && t < st[k + 1].a) { prev = st[k]; next = st[k + 1] }
+  const p = clamp((t - prev.b) / (next.a - prev.b))
+  const e = 0.5 * p + 0.5 * p * p * (3 - 2 * p)
+  const r = along(route(prev.spot, next.spot), e)
+  return { g: r.g, walking: p > 0 && p < 1, stride: r.at, spot: prev.spot }
 }
 
-/* ------------------------------ scene art ------------------------------ */
+const approvalAt = (t: number) => APPROVALS.find((a) => t >= a.a && t < a.b)
+const approvedAt = (t: number) => APPROVALS.find((a) => t >= a.b && t < a.b + 1.6)
 
-const fill = (v: string) => ({ fill: `var(--o-${v})` })
-const stroke = (v: string) => ({ stroke: `var(--o-${v})` })
+/* ------------------------------- the room ------------------------------- */
 
-function CodeLines({ id }: { id: string }) {
-  const G = '#4ade80', P = '#c084fc', C = '#22d3ee', K = '#f472b6'
-  const rows = [
-    [10, C], [22, G], [16, P], [28, G], [12, K],
-    [20, P], [26, G], [14, C], [24, G], [18, P],
-    [10, C], [22, G], [16, P], [28, G], [12, K],
-    [20, P], [26, G], [14, C], [24, G], [18, P],
-  ] as [number, string][]
-  return (
-    <g clipPath={`url(#screen-${id})`}>
-      <rect x={-1} y={-1} width={40} height={32} fill="#050814" />
-      <g className="o-scroll">
-        {rows.map(([w, c], i) => (
-          <rect key={i} x={(i % 3) * 2 + 3} y={3 + i * 5} width={w} height={2.4} rx={1.2} fill={c} opacity={0.9} />
-        ))}
-      </g>
-    </g>
-  )
+function rand(n: number) {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
+  return x - Math.floor(x)
 }
 
-function Chair({ i }: { i: number }) {
-  const s = seatOf(i)
-  return (
-    <g data-y={s.y - 6} data-kind="item">
-      <rect x={s.x - 21} y={s.y - 62} width={42} height={50} rx={14} style={fill('chair')} />
-      <rect x={s.x - 17} y={s.y - 58} width={34} height={40} rx={11} style={fill('chair2')} />
-      <rect x={s.x - 3} y={s.y - 14} width={6} height={16} style={fill('chair')} />
-      <ellipse cx={s.x} cy={s.y + 2} rx={22} ry={5} style={fill('chair')} />
-    </g>
-  )
-}
-
-function Desk({ i }: { i: number }) {
-  const d = DESKS[i]
-  const id = `d${i}`
-  const label = agents.find((a) => a.desk === i)?.name ?? ''
-  return (
-    <g data-y={d.y} data-kind="item" transform={`translate(${d.x} ${d.y})`}>
-      <ellipse cx={0} cy={4} rx={60} ry={7} fill="rgba(0,0,0,.12)" />
-      {/* top surface */}
-      <path d="M-54,-30 L54,-30 L58,-21 L-58,-21 Z" style={fill('deskTop')} />
-      {/* screen light falling on the desk */}
-      <ellipse cx={-26} cy={-25} rx={26} ry={6} fill="url(#g-cyan)" opacity={0.55} />
-      {/* RGB strip along the front edge */}
-      <rect x={-56} y={-21.5} width={112} height={1.6} rx={0.8} fill="url(#rgb)" opacity={0.9} filter="url(#soft)" />
-      {/* front panel */}
-      <rect x={-56} y={-21} width={112} height={21} rx={3} style={fill('desk')} />
-      <rect x={-50} y={-17} width={44} height={13} rx={2} style={fill('deskLine')} />
-      <rect x={10} y={-17} width={40} height={13} rx={2} style={fill('deskLine')} />
-      <circle cx={-28} cy={-10.5} r={1.8} style={fill('deskTop')} />
-      <circle cx={30} cy={-10.5} r={1.8} style={fill('deskTop')} />
-      {/* monitor (left of the agent) */}
-      <g transform="translate(-47 -30)">
-        <rect x={15} y={-10} width={8} height={10} style={fill('mon')} />
-        <rect x={7} y={-3} width={24} height={4} rx={1.5} style={fill('mon')} />
-        {/* monitor glow halo */}
-        <ellipse cx={19} cy={-26} rx={46} ry={34} fill="url(#g-cyan)" opacity={0.55} />
-        <rect x={-6} y={-44} width={50} height={36} rx={4} style={fill('mon')} />
-        <rect x={-6} y={-44} width={50} height={36} rx={4} fill="none" stroke="#22d3ee" strokeOpacity={0.35} strokeWidth={1} />
-        <defs>
-          <clipPath id={`screen-${id}`}><rect x={0} y={0} width={38} height={28} rx={2} /></clipPath>
-        </defs>
-        <g transform="translate(0 -40)"><CodeLines id={id} /></g>
-        <circle cx={19} cy={-6} r={1.2} fill="#4ade80" filter="url(#soft)" />
-      </g>
-      {/* desk lamp: warm pool on the right */}
-      <ellipse cx={44} cy={-25} rx={26} ry={7} fill="url(#g-warm)" opacity={0.75} />
-      <g transform="translate(52 -30)">
-        <ellipse cx={0} cy={0} rx={6} ry={2} fill="#1f2438" />
-        <path d="M0,-1 L3,-17 L-4,-22" stroke="#2b3048" strokeWidth={2} fill="none" strokeLinecap="round" />
-        <circle cx={-5} cy={-22} r={14} fill="url(#g-warm)" opacity={0.55} />
-        <path d="M-12,-19 L-2,-27 L2,-17 Z" fill="#f59e0b" stroke="#fbbf24" strokeWidth={0.6} />
-        <ellipse cx={-5.5} cy={-18} rx={5.5} ry={2} fill="#fef3c7" className="o-led" />
-        <path d="M-11,-17 L0,-17 L12,1 L-22,1 Z" fill="url(#g-warm)" opacity={0.8} />
-      </g>
-      {/* keyboard + mug + tiny plant */}
-      <rect x={4} y={-31} width={30} height={4} rx={1.5} style={fill('kb')} />
-      <rect x={38} y={-40} width={9} height={10} rx={2} style={fill('mug')} />
-      <path d="M47,-37 q5,0 0,6" stroke="#fff" strokeWidth={1.6} fill="none" opacity={0.8} />
-      {/* name plate */}
-      <rect x={-22} y={-8} width={44} height={0} />
-      <text x={0} y={16} textAnchor="middle" fontSize={8.5} style={{ ...fill('plate'), fontWeight: 600, letterSpacing: 0.6, textTransform: 'uppercase' }}>
-        {label}
-      </text>
-    </g>
-  )
-}
-
-function Plant({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
-  return (
-    <g data-y={y} data-kind="item" transform={`translate(${x} ${y}) scale(${s})`}>
-      <ellipse cx={0} cy={2} rx={20} ry={5} fill="rgba(0,0,0,.12)" />
-      <path d="M-14,-26 L14,-26 L10,0 L-10,0 Z" style={fill('pot')} />
-      <g className="o-sway">
-        <path d="M0,-26 C-26,-40 -30,-70 -12,-84 C-6,-62 -2,-46 0,-26Z" style={fill('leaf')} />
-        <path d="M0,-26 C26,-42 32,-72 14,-88 C6,-64 2,-46 0,-26Z" style={fill('leaf2')} />
-        <path d="M0,-26 C-6,-50 -2,-80 6,-100 C14,-78 8,-48 0,-26Z" style={fill('leaf')} />
-        <path d="M0,-26 C-18,-34 -38,-40 -42,-56 C-24,-54 -8,-44 0,-26Z" style={fill('leaf2')} />
-        <path d="M0,-26 C18,-34 36,-38 42,-54 C24,-54 8,-42 0,-26Z" style={fill('leaf')} />
-      </g>
-    </g>
-  )
-}
-
-function MeetingTable() {
-  const laptops = [-66, -22, 24, 66]
-  return (
-    <g data-y={428} data-kind="item" transform="translate(420 410)">
-      <ellipse cx={0} cy={26} rx={118} ry={22} fill="rgba(0,0,0,.14)" />
-      <path d="M-112,0 L-112,10 A112,30 0 0 0 112,10 L112,0 Z" style={fill('desk')} />
-      <ellipse cx={0} cy={0} rx={112} ry={30} style={fill('deskTop')} />
-      <ellipse cx={0} cy={0} rx={96} ry={23} fill="rgba(255,255,255,.12)" />
-      {laptops.map((x, i) => (
-        <g key={i} transform={`translate(${x} ${i % 2 ? 6 : -6})`}>
-          <rect x={-9} y={-9} width={18} height={11} rx={1.5} style={fill('mon')} />
-          <ellipse cx={0} cy={-4} rx={20} ry={13} fill="url(#g-purple)" opacity={0.35} />
-          <rect x={-7.5} y={-7.5} width={15} height={8} rx={1} fill={['#22d3ee', '#4ade80', '#f472b6', '#c084fc'][i]} opacity={0.95} />
-          <path d="M-11,3 L11,3 L8,6 L-8,6 Z" style={fill('kb')} />
-        </g>
-      ))}
-      <rect x={-4} y={-6} width={8} height={9} rx={2} style={fill('mug')} />
-    </g>
-  )
-}
-
-function CoffeeCounter() {
-  return (
-    <g data-y={238} data-kind="item" transform="translate(716 238)">
-      <ellipse cx={0} cy={3} rx={70} ry={6} fill="rgba(0,0,0,.12)" />
-      <rect x={-64} y={-34} width={128} height={34} rx={3} style={fill('desk')} />
-      <rect x={-68} y={-40} width={136} height={9} rx={3} style={fill('deskTop')} />
-      <rect x={-58} y={-26} width={52} height={20} rx={2} style={fill('deskLine')} />
-      <rect x={2} y={-26} width={52} height={20} rx={2} style={fill('deskLine')} />
-      {/* coffee machine */}
-      <g transform="translate(-46 -40)">
-        <rect x={-16} y={-46} width={32} height={46} rx={5} style={fill('machine')} />
-        <ellipse cx={0} cy={-24} rx={34} ry={40} fill="url(#g-cyan)" opacity={0.3} />
-        <rect x={-11} y={-40} width={22} height={9} rx={2} fill="#22d3ee" opacity={0.95} filter="url(#soft)" />
-        <circle cx={-6} cy={-24} r={2.4} fill="#f87171" className="o-led" filter="url(#soft)" />
-        <circle cx={1} cy={-24} r={2.4} fill="#4ade80" filter="url(#soft)" />
-        <rect x={-9} y={-16} width={18} height={4} rx={1} fill="#111" opacity={0.5} />
-        <rect x={-7} y={-10} width={14} height={10} rx={2} style={fill('mug')} />
-        <g className="o-steam">
-          <path d="M-3,-14 q-4,-5 0,-9 q4,-4 0,-9" stroke="#fff" strokeWidth={1.6} fill="none" strokeLinecap="round" />
-        </g>
-      </g>
-      {/* cups + jar */}
-      <rect x={14} y={-52} width={9} height={12} rx={2} style={fill('mug')} />
-      <rect x={28} y={-50} width={9} height={10} rx={2} fill="#f87171" />
-      <rect x={42} y={-58} width={14} height={18} rx={4} fill="#fde68a" opacity={0.9} />
-      <text x={0} y={16} textAnchor="middle" fontSize={8.5} fill="#fbbf24" style={{ fontWeight: 700, letterSpacing: 0.8 }} filter="url(#neon)" opacity={0.95}>
-        COFFEE ☕
-      </text>
-    </g>
-  )
-}
-
-function Wall() {
+function Windows() {
+  const panes: [number, number][] = [[0.7, 3.5], [3.9, 6.7], [7.1, 9.9]]
+  const z0 = 18
+  const z1 = 88
   return (
     <g>
-      {/* wall + baseboard */}
-      <rect x={0} y={0} width={W} height={215} style={fill('wall')} />
-      <rect x={0} y={150} width={W} height={65} style={fill('wall2')} />
-      <rect x={0} y={206} width={W} height={9} style={fill('base')} />
-      {/* floor */}
-      <rect x={0} y={215} width={W} height={H - 215} style={fill('floor')} />
-      {Array.from({ length: 9 }).map((_, i) => (
-        <rect key={i} x={0} y={238 + i * 31} width={W} height={1.4} style={fill('floorLine')} />
-      ))}
-      {Array.from({ length: 16 }).map((_, i) =>
-        Array.from({ length: 9 }).map((__, j) => (
-          <rect key={`${i}-${j}`} x={((i * 97 + j * 53) % 800) } y={239 + j * 31} width={1.4} height={30} style={fill('floorLine')} opacity={0.6} />
-        )),
-      )}
-      {/* windows: night city */}
-      {[40, 232].map((x, k) => (
-        <g key={x} transform={`translate(${x} 32)`}>
-          <rect x={-5} y={-5} width={160} height={110} rx={6} style={fill('frame')} />
-          <rect x={0} y={0} width={150} height={100} rx={3} fill="url(#nightsky)" />
-          {/* stars */}
-          {(k === 0
-            ? [[12, 14, 1], [30, 8, 0.8], [48, 22, 0.7], [62, 10, 1.1], [20, 36, 0.7], [44, 42, 0.9]]
-            : [[14, 10, 0.8], [34, 24, 0.7], [52, 40, 0.9], [10, 40, 0.8], [92, 12, 0.7], [126, 36, 0.8]]
-          ).map(([sx, sy, sr], i) => (
-            <circle key={i} cx={sx} cy={sy} r={sr} fill="#fff" className={`o-tw${(i % 3) + 1}`} />
-          ))}
-          {/* moon (right window) */}
-          {k === 1 && (
-            <g transform="translate(112 26)">
-              <circle r={20} fill="url(#moonhalo)" />
-              <circle r={11} fill="#f8f1d0" />
-              <circle cx={-4} cy={-3} r={2.2} fill="#e6dcb0" opacity={0.7} />
-              <circle cx={3} cy={4} r={1.6} fill="#e6dcb0" opacity={0.6} />
-            </g>
-          )}
-          {/* skyline */}
-          {k === 0 ? (
-            <g>
-              <rect x={4} y={62} width={20} height={38} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={26} y={48} width={16} height={52} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={44} y={70} width={22} height={30} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={68} y={40} width={14} height={60} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={74} y={30} width={2} height={10} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={84} y={58} width={24} height={42} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={110} y={66} width={16} height={34} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={128} y={52} width={20} height={48} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              {[[8, 68], [16, 76], [8, 84], [30, 54], [30, 66], [36, 78], [48, 76], [58, 84], [72, 46], [72, 58], [72, 70], [72, 82],
-                [88, 64], [98, 72], [88, 82], [114, 72], [114, 84], [132, 58], [140, 66], [132, 78], [140, 90]].map(([wx, wy], i) => (
-                <rect key={i} x={wx} y={wy} width={3} height={4} fill={i % 4 === 0 ? '#f9a8d4' : i % 3 === 0 ? '#a5f3fc' : '#fde68a'} opacity={0.9} />
-              ))}
-            </g>
-          ) : (
-            <g>
-              <rect x={2} y={56} width={18} height={44} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={22} y={44} width={22} height={56} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={46} y={66} width={14} height={34} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={62} y={36} width={18} height={64} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={70} y={26} width={2} height={10} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <circle cx={71} cy={25} r={1.4} fill="#ef4444" className="o-fleet" />
-              <rect x={82} y={58} width={20} height={42} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={104} y={70} width={18} height={30} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              <rect x={124} y={50} width={24} height={50} fill="#0a0d26" stroke="#2c3570" strokeWidth="0.8" />
-              {[[6, 62], [14, 70], [6, 80], [26, 50], [36, 58], [26, 66], [36, 78], [26, 88], [50, 72], [50, 84], [66, 42], [74, 50],
-                [66, 58], [74, 70], [66, 82], [86, 64], [94, 74], [86, 84], [108, 76], [116, 84], [128, 56], [138, 64], [128, 76], [140, 84]].map(([wx, wy], i) => (
-                <rect key={i} x={wx} y={wy} width={3} height={4} fill={i % 5 === 0 ? '#f9a8d4' : i % 3 === 0 ? '#a5f3fc' : '#fde68a'} opacity={0.9} />
-              ))}
-            </g>
-          )}
-          <rect x={73} y={0} width={4} height={100} style={fill('frame')} />
-          <rect x={0} y={48} width={150} height={4} style={fill('frame')} />
-        </g>
-      ))}
-      {/* wall clock ~02:07 */}
-      <g transform="translate(468 66)">
-        <circle r={30} fill="url(#g-warm)" opacity={0.22} />
-        <circle r={24} style={fill('frame')} />
-        <circle r={20} fill="#e8e6f5" />
-        {Array.from({ length: 12 }).map((_, i) => (
-          <rect key={i} x={-0.8} y={-18} width={1.6} height={i % 3 === 0 ? 5 : 3} fill="#475569" transform={`rotate(${i * 30})`} />
-        ))}
-        <g transform="rotate(0)"><rect x={-1} y={-15} width={2} height={15} rx={1} fill="#1e293b" /></g>
-        <g transform="rotate(60)"><rect x={-1.4} y={-10} width={2.8} height={10} rx={1.4} fill="#1e293b" /></g>
-        <circle r={2} fill="#ef4444" />
-      </g>
-      {/* kanban whiteboard, softly lit */}
-      <g transform="translate(520 28)">
-        <ellipse cx={70} cy={44} rx={110} ry={75} fill="url(#g-cyan)" opacity={0.18} />
-        <rect x={-4} y={-4} width={148} height={96} rx={5} style={fill('frame')} />
-        <rect width={140} height={88} rx={3} fill="#dfe3f2" />
-        <rect x={40} y={-7} width={60} height={4} rx={2} fill="#e0f2fe" filter="url(#soft)" />
-        {['TODO', 'DOING', 'DONE'].map((c, i) => (
-          <g key={c} transform={`translate(${6 + i * 45} 6)`}>
-            <text x={20} y={8} fontSize={7} fontWeight={700} textAnchor="middle" fill="#334155">{c}</text>
-            <line x1={0} y1={12} x2={40} y2={12} stroke="#94a3b8" strokeWidth={1} />
-            {Array.from({ length: i === 1 ? 2 : i === 0 ? 3 : 2 }).map((_, k) => (
-              <g key={k} className={i === 1 && k === 1 ? 'o-note' : undefined}>
-                <rect x={2} y={16 + k * 22} width={36} height={18} rx={2} fill={['#fde68a', '#bbf7d0', '#fbcfe8', '#bae6fd'][(i + k) % 4]} />
-                <rect x={6} y={21 + k * 22} width={20} height={2.2} rx={1} fill="#64748b" opacity={0.6} />
-                <rect x={6} y={26 + k * 22} width={26} height={2.2} rx={1} fill="#64748b" opacity={0.4} />
-              </g>
-            ))}
+      {panes.map(([a, b], p) => {
+        const ga = a + 0.12
+        const gb = b - 0.12
+        const blds: React.ReactElement[] = []
+        let j = ga
+        let k = 0
+        while (j < gb - 0.05) {
+          const w = Math.min(gb - j, 0.28 + rand(p * 31 + k) * 0.4)
+          const top = z0 + 10 + rand(p * 17 + k * 3) * 38
+          blds.push(<polygon key={`b${k}`} points={wallL(j, j + w, z0 + 3, top)} fill={k % 2 ? '#141a3e' : '#10153a'} />)
+          for (let zz = z0 + 7; zz < top - 4; zz += 6) {
+            for (let jj = j + 0.06; jj < j + w - 0.08; jj += 0.12) {
+              const r = rand(p * 1000 + k * 100 + zz + jj * 10)
+              if (r > 0.55) {
+                const c = r > 0.93 ? '#f9a8d4' : r > 0.85 ? '#a5f3fc' : '#fde68a'
+                blds.push(<polygon key={`w${k}-${zz}-${jj.toFixed(2)}`} points={wallL(jj, jj + 0.05, zz, zz + 2.6)} fill={c} opacity={0.85} />)
+              }
+            }
+          }
+          j += w + 0.02
+          k++
+        }
+        const stars = Array.from({ length: 7 }).map((_, s) => {
+          const sj = ga + rand(p * 50 + s) * (gb - ga)
+          const sz = z0 + 52 + rand(p * 70 + s) * 14
+          const [x, y] = P(0, sj, sz)
+          return <rect key={s} x={x} y={y} width={1.4} height={1.4} fill="#fff" className={`iso-tw${(s % 3) + 1}`} />
+        })
+        const mid = (a + b) / 2
+        return (
+          <g key={p}>
+            <polygon points={wallL(a, b, z0 - 4, z1 + 4)} fill="#3a4470" />
+            <polygon points={wallL(ga, gb, z0, z1)} fill="url(#iso-sky)" />
+            {stars}
+            {p === 1 && (() => { const [mx, my] = P(0, 5.8, 76); return (<g><circle cx={mx} cy={my} r={11} fill="url(#iso-moon)" /><circle cx={mx} cy={my} r={5} fill="#fbf3cf" /></g>) })()}
+            {blds}
+            <polygon points={wallL(mid - 0.04, mid + 0.04, z0, z1)} fill="#3a4470" />
+            <polygon points={wallL(ga, gb, z0 + 40, z0 + 42.5)} fill="#3a4470" />
+            <polygon points={wallL(ga, gb, z0, z1)} fill="url(#iso-glass)" opacity={0.35} />
           </g>
-        ))}
-      </g>
-      {/* AGENT neon sign */}
-      <g transform="translate(652 34)">
-        <rect x={-22} y={-20} width={176} height={74} rx={20} fill="url(#g-pink)" opacity={0.45} />
-        <g className="o-neon">
-          <rect width={132} height={34} rx={6} fill="#0a0c1e" stroke="#22d3ee" strokeWidth={1.4} />
-          <rect x={3} y={3} width={126} height={28} rx={4} fill="none" stroke="#22d3ee" strokeWidth={0.6} opacity={0.5} />
-        </g>
-        <text x={66} y={16} textAnchor="middle" fontSize={13} fontWeight={800} letterSpacing={2.6} fill="#f472b6" filter="url(#neon)" className="o-neon">AGENT</text>
-        <text x={66} y={16} textAnchor="middle" fontSize={13} fontWeight={800} letterSpacing={2.6} fill="#ffe4f6">AGENT</text>
-        <text x={66} y={28} textAnchor="middle" fontSize={8} fontWeight={700} letterSpacing={2.6} fill="#a5f3fc" filter="url(#soft)">AI OFFICE</text>
-        <text x={66} y={28} textAnchor="middle" fontSize={8} fontWeight={700} letterSpacing={2.6} fill="#e0fbff">AI OFFICE</text>
-      </g>
-      {/* neon strip along the baseboard */}
-      <rect x={0} y={204.5} width={W} height={2.2} fill="url(#rgb)" filter="url(#soft)" opacity={0.85} />
-      {/* meeting rug */}
-      <ellipse cx={420} cy={428} rx={190} ry={62} style={fill('rug')} />
-      <ellipse cx={420} cy={428} rx={176} ry={54} fill="none" strokeWidth={2} strokeDasharray="6 5" style={stroke('rugLine')} />
+        )
+      })}
     </g>
   )
 }
 
-/* ------------------------------ characters ----------------------------- */
+function BackWall() {
+  const skew = (i: number, z: number) => { const [x, y] = P(i, 0, z); return `matrix(1,0.5,0,1,${x.toFixed(1)},${y.toFixed(1)})` }
+  const notes: [number, number, string][] = [
+    [3.95, 66, '#fde68a'], [4.45, 66, '#bbf7d0'], [4.95, 66, '#fbcfe8'], [5.75, 66, '#bae6fd'], [6.25, 66, '#fde68a'], [6.9, 66, '#bbf7d0'],
+    [3.95, 54, '#fbcfe8'], [4.45, 54, '#fde68a'], [5.75, 54, '#bbf7d0'], [6.9, 54, '#fbcfe8'], [3.95, 42, '#bae6fd'], [6.25, 42, '#fde68a'],
+  ]
+  return (
+    <g>
+      {/* AGENT neon sign */}
+      <polygon points={wallR(0.5, 3.1, 64, 88)} fill="url(#iso-pink)" opacity={0.5} />
+      <polygon points={wallR(0.7, 2.9, 68, 84)} fill="#0b0d1f" stroke="#22d3ee" strokeWidth={1.1} className="iso-neon" />
+      <g transform={skew(1.8, 74)}>
+        <text x={0} y={0} textAnchor="middle" fontSize={9} fontWeight={800} letterSpacing={2} fill="#f472b6" filter="url(#iso-glow)" className="iso-neon">AGENT</text>
+        <text x={0} y={0} textAnchor="middle" fontSize={9} fontWeight={800} letterSpacing={2} fill="#ffe4f6">AGENT</text>
+        <text x={0} y={7.5} textAnchor="middle" fontSize={4.6} fontWeight={700} letterSpacing={1.6} fill="#a5f3fc">AI OFFICE</text>
+      </g>
+      {/* whiteboard */}
+      <polygon points={wallR(3.6, 7.6, 30, 80)} fill="#56607f" />
+      <polygon points={wallR(3.7, 7.5, 32.5, 77.5)} fill="#dfe4f1" />
+      <polygon points={wallR(3.6, 7.6, 28, 30)} fill="#8a93ad" />
+      <g transform={skew(5.6, 71.5)}>
+        <text x={0} y={0} textAnchor="middle" fontSize={4.8} fontWeight={700} fill="#334155" fontFamily="ui-monospace,monospace">SPRINT 14 · TODO → DONE</text>
+      </g>
+      {notes.map(([i, z, c], k) => (
+        <polygon key={k} points={wallR(i, i + 0.38, z - 9, z)} fill={c} className={k === 4 ? 'iso-note' : undefined} />
+      ))}
+      <polygon points={wallR(5.45, 5.5, 34, 70)} fill="#94a3b8" />
+      <polygon points={wallR(6.65, 6.7, 34, 70)} fill="#94a3b8" />
+      {/* door + exit sign + clock */}
+      <polygon points={wallR(8.6, 10.2, 0, 68)} fill="#3a3044" />
+      <polygon points={wallR(8.72, 10.08, 0, 64)} fill="#6b4f3a" />
+      <polygon points={wallR(8.85, 9.95, 40, 58)} fill="#7d5f47" />
+      <polygon points={wallR(8.85, 9.95, 10, 34)} fill="#7d5f47" />
+      <polygon points={wallR(9.8, 9.9, 32, 35)} fill="#fbbf24" />
+      <polygon points={wallR(9.0, 9.8, 71, 77)} fill="#052e16" />
+      <g transform={skew(9.4, 75.6)}><text x={0} y={0} textAnchor="middle" fontSize={4.4} fontWeight={800} fill="#4ade80" filter="url(#iso-soft)">EXIT</text><text x={0} y={0} textAnchor="middle" fontSize={4.4} fontWeight={800} fill="#bbf7d0">EXIT</text></g>
+      <polygon points={wallR(10.7, 12.1, 72, 84)} fill="#0b0d1f" stroke="#334155" strokeWidth={0.6} />
+      <g transform={skew(11.4, 81)}><text x={0} y={0} textAnchor="middle" fontSize={7} fontWeight={700} fill="#f87171" fontFamily="ui-monospace,monospace" filter="url(#iso-soft)">02:14</text><text x={0} y={0} textAnchor="middle" fontSize={7} fontWeight={700} fill="#fecaca" fontFamily="ui-monospace,monospace">02:14</text></g>
+      {/* framed poster */}
+      <polygon points={wallR(11.0, 12.8, 28, 64)} fill="#c9a66b" />
+      <polygon points={wallR(11.12, 12.68, 30.5, 61.5)} fill="#1e1b4b" />
+      <polygon points={wallR(11.12, 12.68, 30.5, 42)} fill="#4c1d95" />
+      <polygon points={pts([P(11.3, 0, 42), P(11.9, 0, 56), P(12.5, 0, 42)])} fill="#f472b6" />
+      <polygon points={pts([P(11.7, 0, 42), P(12.1, 0, 50), P(12.6, 0, 42)])} fill="#a855f7" />
+      <g transform={skew(11.9, 36.5)}><text x={0} y={0} textAnchor="middle" fontSize={4.4} fontWeight={800} fill="#fde68a" letterSpacing={0.8}>SHIP IT</text></g>
+      {/* extinguisher sign */}
+      <polygon points={wallR(8.05, 8.4, 30, 38)} fill="#dc2626" />
+    </g>
+  )
+}
+
+function Room() {
+  const floor = pts([P(0, 0), P(N, 0), P(N, M), P(0, M)])
+  return (
+    <g>
+      {/* walls */}
+      <polygon points={pts([P(0, 0, 0), P(0, M, 0), P(0, M, WH), P(0, 0, WH)])} fill="#2a3256" />
+      <polygon points={pts([P(0, 0, 0), P(N, 0, 0), P(N, 0, WH), P(0, 0, WH)])} fill="#222a4a" />
+      <polygon points={wallL(0, M, 0, 6)} fill="#1a2040" />
+      <polygon points={wallR(0, N, 0, 6)} fill="#171c38" />
+      <polygon points={pts([P(0, 0, WH), P(0, M, WH), P(-0.3, M, WH), P(-0.3, -0.3, WH)])} fill="#4a5584" />
+      <polygon points={pts([P(0, 0, WH), P(N, 0, WH), P(N, -0.3, WH), P(-0.3, -0.3, WH)])} fill="#4a5584" />
+      <polygon points={pts([P(0, M, 0), P(0, M, WH), P(-0.3, M, WH), P(-0.3, M, 0)])} fill="#1a1f3a" />
+      <polygon points={pts([P(N, 0, 0), P(N, 0, WH), P(N, -0.3, WH), P(N, -0.3, 0)])} fill="#151a33" />
+      {/* RGB strip along the top of the walls */}
+      <polyline points={pts([P(0, M, WH - 3), P(0, 0, WH - 3), P(N, 0, WH - 3)])} fill="none" stroke="url(#iso-rgb)" strokeWidth={1.6} filter="url(#iso-soft)" opacity={0.85} />
+      <Windows />
+      <BackWall />
+      {/* wooden floor */}
+      <polygon points={floor} fill="#b98a57" />
+      {Array.from({ length: M * 2 }).map((_, k) => {
+        const j = (k + 1) * 0.5
+        return <line key={`p${k}`} x1={P(0, j)[0]} y1={P(0, j)[1]} x2={P(N, j)[0]} y2={P(N, j)[1]} stroke="#a3784a" strokeWidth={0.7} />
+      })}
+      {Array.from({ length: 60 }).map((_, k) => {
+        const j = Math.floor(rand(k) * M * 2) * 0.5
+        const i = rand(k + 99) * (N - 1)
+        const [x1, y1] = P(i, j)
+        const [x2, y2] = P(i, j + 0.5)
+        return <line key={`s${k}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#a3784a" strokeWidth={0.7} />
+      })}
+      {/* light pools: ceiling lamps, window moonlight */}
+      {[[5, 5], [10, 8], [5.5, 1.6], [11.6, 2]].map(([i, j], k) => {
+        const [x, y] = P(i, j)
+        return <ellipse key={k} cx={x} cy={y} rx={80} ry={40} fill="url(#iso-warm)" opacity={0.5} />
+      })}
+      <polygon points={pts([P(0, 0.7), P(0, 9.9), P(2.4, 9.9), P(2.4, 0.7)])} fill="url(#iso-moonfloor)" opacity={0.35} />
+      {/* night tint over the whole floor */}
+      <polygon points={floor} fill="#0b1030" opacity={0.32} />
+    </g>
+  )
+}
+
+/* ---------------------------- floor furniture ---------------------------- */
+
+const MON_COLORS = ['#22d3ee', '#4ade80', '#c084fc', '#f472b6']
+
+function Monitor({ i, j, c }: { i: number; j: number; c: number }) {
+  const z = 15
+  const col = MON_COLORS[c % 4]
+  const [gx, gy] = P(i + 0.3, j + 0.12, z + 6)
+  return (
+    <g>
+      <ellipse cx={gx} cy={gy} rx={22} ry={15} fill={col} opacity={0.13} />
+      <Box i={i + 0.25} j={j} w={0.1} d={0.1} h={3} z={z} top="#1b1f2e" left="#141826" right="#0e111c" line={false} />
+      <Box i={i} j={j} w={0.6} d={0.12} h={12} z={z + 3} top="#2a3046" left="#161a28" right="#0f121d" />
+      <polygon points={pts([P(i + 0.05, j + 0.12, z + 4.5), P(i + 0.55, j + 0.12, z + 4.5), P(i + 0.55, j + 0.12, z + 13.5), P(i + 0.05, j + 0.12, z + 13.5)])} fill="#060914" />
+      {[0, 1, 2, 3].map((k) => {
+        const len = 0.12 + rand(i * 10 + j + k) * 0.3
+        const zz = z + 12 - k * 2.1
+        return <polygon key={k} points={pts([P(i + 0.09, j + 0.12, zz), P(i + 0.09 + len, j + 0.12, zz), P(i + 0.09 + len, j + 0.12, zz - 1), P(i + 0.09, j + 0.12, zz - 1)])} fill={k === 1 ? '#c084fc' : k === 3 ? '#22d3ee' : col} className="iso-screen" />
+      })}
+      <Box i={i + 0.05} j={j + 0.3} w={0.5} d={0.18} h={0.8} z={z} top="#cbd2e0" left="#9aa3b8" right="#8a93a8" line={false} />
+    </g>
+  )
+}
+
+function DeskRow({ i, j, w, monitors, mugs = [] }: { i: number; j: number; w: number; monitors: [number, number][]; mugs?: number[] }) {
+  return (
+    <g data-k={i + w / 2 + j + 0.5} data-kind="item">
+      <Box i={i} j={j} w={0.1} d={1} h={12} top="#c9cfdc" left="#a9b0c2" right="#8e96ab" />
+      <Box i={i + w - 0.1} j={j} w={0.1} d={1} h={12} top="#c9cfdc" left="#a9b0c2" right="#8e96ab" />
+      <Box i={i + 0.1} j={j + 0.45} w={w - 0.2} d={0.06} h={9} z={3} top="#b8bfcf" left="#a2a9bb" right="#8e96ab" line={false} />
+      <Box i={i} j={j} w={w} d={1} h={3} z={12} top="#eef1f6" left="#c6ccda" right="#aab2c4" />
+      {monitors.map(([mi, mj], k) => <Monitor key={k} i={mi} j={mj} c={k + Math.round(i)} />)}
+      {mugs.map((mi, k) => <Box key={`m${k}`} i={mi} j={j + 0.55} w={0.14} d={0.14} h={4} z={15} top="#7c2d12" left="#f1f5f9" right="#cbd5e1" line={false} />)}
+    </g>
+  )
+}
+
+function Chair({ g, back }: { g: G; back: 'n' | 's' }) {
+  const bj = back === 'n' ? g.j - 0.3 : g.j + 0.22
+  return (
+    <g data-k={g.i + g.j - 0.08} data-kind="item">
+      <Box i={g.i - 0.05} j={g.j - 0.05} w={0.1} d={0.1} h={7} top="#111" left="#1f2333" right="#151826" line={false} />
+      <Box i={g.i - 0.25} j={g.j - 0.25} w={0.5} d={0.5} h={2.5} z={7} top="#3b4266" left="#2a3050" right="#21263f" />
+      <Box i={g.i - 0.25} j={bj} w={0.5} d={0.08} h={11} z={9} top="#3b4266" left="#2f3658" right="#262c48" />
+    </g>
+  )
+}
+
+function Plant({ i, j, s = 1 }: { i: number; j: number; s?: number }) {
+  const [x, y] = P(i + 0.25, j + 0.25, 10 * s)
+  const leaves = [[-7, -4, '#2f9e5b'], [6, -6, '#268a4e'], [0, -12, '#34b36a'], [-4, -16, '#268a4e'], [5, -18, '#2f9e5b'], [0, -23, '#3cc977'], [-9, -11, '#1f7a43'], [9, -12, '#1f7a43']] as [number, number, string][]
+  return (
+    <g data-k={i + j + 0.5} data-kind="item">
+      <Box i={i} j={j} w={0.5} d={0.5} h={10 * s} top="#5a3b2a" left="#a0603e" right="#80492e" />
+      <g className="iso-sway" style={{ transformOrigin: `${x}px ${y}px` }}>
+        {leaves.map(([dx, dy, c], k) => (
+          <rect key={k} x={x + dx * s - 4 * s} y={y + dy * s - 3 * s} width={8 * s} height={6 * s} fill={c} transform={`rotate(45 ${x + dx * s} ${y + dy * s})`} shapeRendering="crispEdges" />
+        ))}
+      </g>
+    </g>
+  )
+}
+
+function WaterCooler() {
+  const [x, y] = P(11.3, 0.6, 38)
+  return (
+    <g data-k={11.3 + 0.6} data-kind="item">
+      <Box i={11} j={0.3} w={0.6} d={0.6} h={24} top="#e5eaf2" left="#cfd6e2" right="#b4bdcc" />
+      <Box i={11.08} j={0.38} w={0.44} d={0.44} h={14} z={24} top="#bae6fd" left="#7dd3fc" right="#38bdf8" />
+      <ellipse cx={x} cy={y + 8} rx={10} ry={7} fill="#7dd3fc" opacity={0.18} />
+      <Box i={11.2} j={0.9} w={0.12} d={0.06} h={3} z={14} top="#ef4444" left="#dc2626" right="#b91c1c" line={false} />
+      <Box i={11.38} j={0.9} w={0.12} d={0.06} h={3} z={14} top="#60a5fa" left="#3b82f6" right="#2563eb" line={false} />
+      <circle cx={P(11.3, 0.9, 20)[0]} cy={P(11.3, 0.9, 20)[1]} r={1} fill="#4ade80" className="iso-led" />
+    </g>
+  )
+}
+
+function Printer() {
+  return (
+    <g data-k={0.55 + 10} data-kind="item">
+      <Box i={0.1} j={9.0} w={0.9} d={2} h={18} top="#8d6a4c" left="#6f523a" right="#5d4430" />
+      <polygon points={pts([P(1.0, 9.4, 12), P(1.0, 10.6, 12), P(1.0, 10.6, 6), P(1.0, 9.4, 6)])} fill="#5d4430" opacity={0} />
+      <Box i={0.2} j={9.35} w={0.7} d={1.2} h={9} z={18} top="#e2e6ee" left="#c3c9d6" right="#a7afc0" />
+      <Box i={0.32} j={9.5} w={0.45} d={0.9} h={1} z={27} top="#2b3042" left="#2b3042" right="#2b3042" line={false} />
+      <Box i={0.85} j={9.55} w={0.25} d={0.8} h={0.6} z={20} top="#ffffff" left="#f1f5f9" right="#e2e8f0" line={false} />
+      <circle cx={P(0.9, 10.5, 25)[0]} cy={P(0.9, 10.5, 25)[1]} r={1.1} fill="#4ade80" className="iso-led" />
+    </g>
+  )
+}
+
+function Extinguisher() {
+  return (
+    <g data-k={8.2 + 0.2} data-kind="item">
+      <Box i={8.1} j={0.1} w={0.22} d={0.22} h={15} top="#ef4444" left="#dc2626" right="#b91c1c" />
+      <Box i={8.15} j={0.15} w={0.12} d={0.12} h={3} z={15} top="#1f2937" left="#111827" right="#0b0f19" line={false} />
+    </g>
+  )
+}
+
+/* ------------------------------ characters ------------------------------ */
 
 function Character({ a }: { a: AgentDef }) {
   const skin = a.id === 'dot' ? a.color : '#f1c7a1'
   return (
-    <g data-part="root" data-kind="char" data-id={a.id}>
-      <ellipse data-part="shadow" cx={0} cy={2} rx={17} ry={5} fill="rgba(0,0,0,.2)" />
-      {/* legs */}
-      <g data-part="legL">
-        <rect x={-5} y={0} width={10} height={26} rx={4.5} fill="#4a5375" />
-        <rect x={-7} y={22} width={14} height={8} rx={4} fill="#f8fafc" />
-      </g>
-      <g data-part="legR">
-        <rect x={-5} y={0} width={10} height={26} rx={4.5} fill="#4a5375" />
-        <rect x={-7} y={22} width={14} height={8} rx={4} fill="#f8fafc" />
-      </g>
-      <g data-part="body">
-        {/* arms behind torso */}
-        <g data-part="armL">
-          <rect x={-4.5} y={-1} width={9} height={26} rx={4.5} fill={a.dark} />
-          <circle cx={0} cy={25} r={5} fill={skin} />
-        </g>
-        <rect x={-15} y={-57} width={30} height={36} rx={11} fill={a.color} stroke={a.id === 'grok' || a.id === 'cursor' ? '#6b7cb8' : 'none'} strokeWidth={1.2} />
-        <rect x={-15} y={-31} width={30} height={5} fill="rgba(0,0,0,.18)" />
-        <path d="M-6,-57 L0,-49 L6,-57 Z" fill="#fff" opacity={0.85} />
-        <g data-part="armR">
-          <rect x={-4.5} y={-1} width={9} height={26} rx={4.5} fill={a.dark} />
-          <circle cx={0} cy={25} r={5} fill={skin} />
-          <g data-part="mug" opacity={0}>
-            <rect x={2} y={17} width={11} height={13} rx={2.5} fill="#fff" stroke="#cbd5e1" />
-            <path d="M13,20 q6,0 0,8" stroke="#cbd5e1" strokeWidth={2} fill="none" />
-            <rect x={4} y={19} width={7} height={3} rx={1} fill="#92400e" />
+    <g data-kind="char" data-id={a.id}>
+      <ellipse data-part="halo" cx={0} cy={0} rx={13} ry={6.5} fill="none" stroke="#fbbf24" strokeWidth={1.6} opacity={0} />
+      <ellipse data-part="shadow" cx={0} cy={0} rx={7.5} ry={3.4} fill="rgba(0,0,0,.35)" />
+      <g shapeRendering="crispEdges">
+        <g data-part="legL"><rect x={-1.5} y={0} width={3.4} height={8} fill="#2d3350" /><rect x={-1.8} y={7} width={4} height={2} fill="#e5e7eb" /></g>
+        <g data-part="legR"><rect x={-1.9} y={0} width={3.4} height={8} fill="#2d3350" /><rect x={-2.2} y={7} width={4} height={2} fill="#e5e7eb" /></g>
+        <g data-part="body">
+          <g data-part="armL"><rect x={-1.6} y={0} width={3.2} height={9} fill={a.dark} /><rect x={-1.6} y={8} width={3.2} height={2.4} fill={skin} /></g>
+          <rect x={-6} y={-21} width={12} height={13} fill={a.color} stroke="#0a0c16" strokeWidth={0.6} />
+          <rect x={-6} y={-11} width={12} height={2} fill="rgba(0,0,0,.25)" />
+          <g data-part="armR"><rect x={-1.6} y={0} width={3.2} height={9} fill={a.dark} /><rect x={-1.6} y={8} width={3.2} height={2.4} fill={skin} /></g>
+          <g data-part="head">
+            {a.id === 'dot' ? (
+              <image href={a.logo} x={-13} y={-45} width={26} height={26} />
+            ) : (
+              <>
+                <rect x={-11} y={-43} width={22} height={22} fill="#fff" stroke={a.id === 'grok' || a.id === 'cursor' ? '#7dd3fc' : a.color} strokeWidth={1.6} />
+                <image href={a.logo} x={-8.5} y={-40.5} width={17} height={17} preserveAspectRatio="xMidYMid meet" />
+              </>
+            )}
           </g>
-        </g>
-        {/* head / logo badge */}
-        <g data-part="head" transform="translate(0 -80)">
-          {a.id === 'dot' ? (
-            <image href={a.logo} x={-33} y={-35} width={66} height={66} />
-          ) : (
-            <>
-              <circle r={30} fill="url(#g-cyan)" opacity={a.id === 'grok' || a.id === 'cursor' ? 0.55 : 0.3} />
-              <circle r={27} fill="#fff" stroke={a.id === 'grok' || a.id === 'cursor' ? '#7dd3fc' : a.color} strokeWidth={4} />
-              <circle r={22.5} fill="#fff" />
-              <image
-                href={a.logo}
-                x={-18}
-                y={-18}
-                width={36}
-                height={36}
-                preserveAspectRatio="xMidYMid meet"
-              />
-            </>
-          )}
         </g>
       </g>
     </g>
   )
 }
 
-/* ------------------------------- page ---------------------------------- */
+/* --------------------------------- scene --------------------------------- */
 
-const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v))
+const Scene = memo(function Scene({ svgRef }: { svgRef: React.RefObject<SVGSVGElement | null> }) {
+  return (
+    <svg
+      ref={svgRef}
+      className="iso-scene block w-full h-auto"
+      viewBox={`0 0 ${VW} ${VH}`}
+      role="img"
+      aria-label="Isometric pixel-art night office where Cursor, Claude, Codex, Grok Bot and Dot walk between desks, the whiteboard, the water cooler and the printer"
+      fontFamily="'Sarabun','Inter Variable',system-ui,sans-serif"
+    >
+      <defs>
+        <linearGradient id="iso-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#060820" />
+          <stop offset="0.6" stopColor="#151a4a" />
+          <stop offset="1" stopColor="#2e2a6a" />
+        </linearGradient>
+        <linearGradient id="iso-glass" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
+          <stop offset="0.45" stopColor="#ffffff" stopOpacity="0.25" />
+          <stop offset="0.55" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+        <radialGradient id="iso-moon"><stop offset="0" stopColor="#fef9c3" stopOpacity="0.6" /><stop offset="1" stopColor="#fef9c3" stopOpacity="0" /></radialGradient>
+        <radialGradient id="iso-warm"><stop offset="0" stopColor="#fde68a" stopOpacity="0.55" /><stop offset="1" stopColor="#f59e0b" stopOpacity="0" /></radialGradient>
+        <radialGradient id="iso-pink"><stop offset="0" stopColor="#f472b6" stopOpacity="0.6" /><stop offset="1" stopColor="#a855f7" stopOpacity="0" /></radialGradient>
+        <linearGradient id="iso-moonfloor" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#93c5fd" stopOpacity="0.6" /><stop offset="1" stopColor="#93c5fd" stopOpacity="0" /></linearGradient>
+        <linearGradient id="iso-rgb" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#22d3ee" /><stop offset="0.35" stopColor="#a855f7" /><stop offset="0.65" stopColor="#f472b6" /><stop offset="1" stopColor="#22d3ee" />
+        </linearGradient>
+        <filter id="iso-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.1" /></filter>
+        <filter id="iso-glow" x="-40%" y="-80%" width="180%" height="260%"><feGaussianBlur stdDeviation="1.4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+      </defs>
+      <rect width={VW} height={VH} fill="#0b0d18" />
+      <Room />
+      <g data-part="sort">
+        <DeskRow i={3} j={4} w={4} monitors={[[3.2, 4.3], [5.2, 4.3]]} mugs={[4.6]} />
+        <DeskRow i={3} j={5} w={4} monitors={[[4.4, 5.3], [6.3, 5.3], [3.3, 5.3]]} />
+        <DeskRow i={8} j={7} w={4} monitors={[[8.2, 7.3], [10.6, 7.3]]} mugs={[9.6]} />
+        <DeskRow i={8} j={8} w={4} monitors={[[10.2, 8.4], [8.6, 8.4]]} mugs={[11.4]} />
+        <Chair g={SEATS.cursor} back="n" />
+        <Chair g={SEATS.claude} back="n" />
+        <Chair g={SEATS.codex} back="s" />
+        <Chair g={SEATS.grok} back="n" />
+        <Chair g={SEATS.dot} back="s" />
+        <Chair g={{ i: 3.6, j: 6.6 }} back="s" />
+        <Chair g={{ i: 11, j: 6.4 }} back="n" />
+        <WaterCooler />
+        <Printer />
+        <Extinguisher />
+        <Plant i={0.2} j={0.2} s={1.3} />
+        <Plant i={13.2} j={0.3} s={1.1} />
+        <Plant i={13.1} j={11.1} s={1.2} />
+        <Plant i={0.3} j={11.3} s={1} />
+        {agents.map((a) => <Character key={a.id} a={a} />)}
+      </g>
+      {agents.map((a) => (
+        <g key={`t${a.id}`} data-tag={a.id}>
+          <rect x={-17} y={-4.5} width={34} height={9} fill="rgba(8,10,22,.82)" stroke="rgba(255,255,255,.18)" strokeWidth={0.5} shapeRendering="crispEdges" />
+          <text y={2.3} textAnchor="middle" fontSize={6.2} fontWeight={700} fill="#e2e8f0" fontFamily="ui-monospace,SFMono-Regular,Menlo,monospace">{a.name}</text>
+        </g>
+      ))}
+      {agents.map((a) => (
+        <g key={`b${a.id}`} data-bubble={a.id} opacity={0}>
+          <rect x={-30} y={-15} width={60} height={15} fill="#fff" stroke="#0a0c16" strokeWidth={1} shapeRendering="crispEdges" />
+          <rect data-part="tail" x={-2} y={-0.5} width={4} height={3} fill="#fff" stroke="#0a0c16" strokeWidth={1} shapeRendering="crispEdges" />
+          <rect data-part="tailcover" x={-1.5} y={-1.5} width={3} height={2} fill="#fff" shapeRendering="crispEdges" />
+          <text y={-4.5} textAnchor="middle" fontSize={7.6} fontWeight={700} fill="#0f172a" fontFamily="ui-monospace,SFMono-Regular,Menlo,monospace" />
+        </g>
+      ))}
+    </svg>
+  )
+})
 
-function useOfficeLoop(root: React.RefObject<SVGSVGElement | null>, caption: React.RefObject<HTMLSpanElement | null>, reduce: boolean) {
+/* ------------------------------ the rAF loop ------------------------------ */
+
+function useOffice(svgRef: React.RefObject<SVGSVGElement | null>, reduce: boolean, onTick: (sim: number) => void) {
+  const tickRef = useRef(onTick)
+  tickRef.current = onTick
   useEffect(() => {
-    const svg = root.current
+    const svg = svgRef.current
     if (!svg) return
     const q = <T extends Element>(sel: string, from: ParentNode = svg) => from.querySelector(sel) as T | null
-
-    const items = Array.from(svg.querySelectorAll<SVGGElement>('[data-kind="item"], [data-kind="char"]'))
     const layer = q<SVGGElement>('[data-part="sort"]')!
-    const bubbles = new Map<AgentId, { g: SVGGElement; rect: SVGRectElement; text: SVGTextElement; tail: SVGPathElement; shown: string }>()
-    const chars = new Map<AgentId, { root: SVGGElement; parts: Record<string, SVGGElement | SVGElement | null>; y: number }>()
+    const items = Array.from(layer.querySelectorAll<SVGGElement>(':scope > [data-kind]'))
+    const chars = new Map<AgentId, { el: SVGGElement; parts: Record<string, Element | null>; k: number }>()
     const tags = new Map<AgentId, SVGGElement>()
-
+    const bubbles = new Map<AgentId, { g: SVGGElement; rect: SVGRectElement; text: SVGTextElement; tail: Element; cover: Element; shown: string }>()
     for (const a of agents) {
-      const r = q<SVGGElement>(`[data-kind="char"][data-id="${a.id}"]`)!
-      const parts: Record<string, SVGGElement | SVGElement | null> = {}
-      for (const n of ['shadow', 'legL', 'legR', 'body', 'armL', 'armR', 'head', 'mug']) parts[n] = q(`[data-part="${n}"]`, r)
-      chars.set(a.id, { root: r, parts, y: 0 })
-      const b = q<SVGGElement>(`[data-bubble="${a.id}"]`)!
-      bubbles.set(a.id, {
-        g: b,
-        rect: q<SVGRectElement>('rect', b)!,
-        text: q<SVGTextElement>('text', b)!,
-        tail: q<SVGPathElement>('path', b)!,
-        shown: '',
-      })
+      const el = q<SVGGElement>(`[data-kind="char"][data-id="${a.id}"]`)!
+      const parts: Record<string, Element | null> = {}
+      for (const n of ['halo', 'shadow', 'legL', 'legR', 'body', 'armL', 'armR', 'head']) parts[n] = q(`[data-part="${n}"]`, el)
+      chars.set(a.id, { el, parts, k: 0 })
       tags.set(a.id, q<SVGGElement>(`[data-tag="${a.id}"]`)!)
+      const b = q<SVGGElement>(`[data-bubble="${a.id}"]`)!
+      bubbles.set(a.id, { g: b, rect: q<SVGRectElement>('rect', b)!, text: q<SVGTextElement>('text', b)!, tail: q('[data-part="tail"]', b)!, cover: q('[data-part="tailcover"]', b)!, shown: '' })
     }
-
+    const setT = (el: Element | null | undefined, x: number, y: number, r = 0) => el?.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${r.toFixed(1)})`)
     let order = ''
-    let lastPhase = -1
 
-    const setT = (el: Element | null | undefined, x: number, y: number, rot = 0) =>
-      el?.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${rot.toFixed(2)})`)
-
-    const frame = (time: number) => {
-      const t = ((time % LOOP) + LOOP) % LOOP
-
-      // caption
-      let ph = 0
-      PHASES.forEach(([s], i) => { if (t >= s) ph = i })
-      if (ph !== lastPhase) {
-        lastPhase = ph
-        if (caption.current) caption.current.textContent = PHASES[ph][1]
-      }
-
+    const frame = (sim: number) => {
+      const t = mod(sim)
+      const ask = approvalAt(t)
       for (const a of agents) {
         const c = chars.get(a.id)!
-        const p = poseOf(a.id, time)
-        const seat = seatOf(a.desk)
-        const sit = clamp(1 - dist(p, seat) / 26)
+        const p = poseOf(a.id, sim)
+        const [x, y] = P(p.g.i, p.g.j)
+        const sit = clamp(1 - gd(p.g, SEATS[a.id]) / 0.35)
         const seated = sit > 0.98 && !p.walking
-        const talkingNow = SAY[a.id].find(([s, d]) => t >= s && t < s + d)
-
-        const cyc = (p.stride / 17) * Math.PI // one step every ~17 units
+        const handUp = ask?.who === a.id
+        const talking = SAY[a.id].find(([s, d]) => t >= s && t < s + d)
+        const cyc = (p.stride / 0.42) * Math.PI
         const sw = p.walking ? Math.sin(cyc) : 0
-        const bob = p.walking ? -Math.abs(Math.cos(cyc)) * 3.4 : Math.sin(time * 2 + a.desk) * 0.8
-        const lean = p.walking ? p.heading * 4 : 0
-        const sitDrop = 15 * sit
-
-        c.y = p.y
-        c.root.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)})`)
-
-        // legs: swing while walking, tucked forward when sitting
-        const legAmp = 30 * (1 - sit)
-        setT(c.parts.legL, -6, -27 + sitDrop * 0.3, sw * legAmp)
-        setT(c.parts.legR, 6, -27 + sitDrop * 0.3, -sw * legAmp)
-        // lift feet on each step
-        if (c.parts.legL && p.walking) c.parts.legL.setAttribute('transform', `translate(-6 ${(-27 - Math.max(0, sw) * 3).toFixed(2)}) rotate(${(sw * legAmp).toFixed(2)})`)
-        if (c.parts.legR && p.walking) c.parts.legR.setAttribute('transform', `translate(6 ${(-27 - Math.max(0, -sw) * 3).toFixed(2)}) rotate(${(-sw * legAmp).toFixed(2)})`)
-
-        // body
-        setT(c.parts.body, 0, bob + sitDrop, lean)
-
-        // arms
+        const bob = p.walking ? -Math.round(Math.abs(Math.cos(cyc)) * 2) : 0
+        const drop = Math.round(5 * sit)
+        c.k = p.g.i + p.g.j
+        c.el.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)})`)
+        const lift = (v: number) => -Math.round(Math.max(0, v) * 2)
+        setT(c.parts.legL, -2.6, -9 + lift(sw) + drop * 0.6, sw * 22 * (1 - sit))
+        setT(c.parts.legR, 2.6, -9 + lift(-sw) + drop * 0.6, -sw * 22 * (1 - sit))
+        setT(c.parts.body, 0, bob + drop)
         let aL = 0
         let aR = 0
-        if (p.walking) {
-          aL = -sw * 34
-          aR = sw * 34
-        } else if (seated) {
-          const k = Math.sin(time * 14)
-          const k2 = Math.sin(time * 11 + 1)
-          aL = 18 + k * 7
-          aR = -18 + k2 * 7
-        } else if (p.carry) {
-          aR = -128 + Math.sin(time * 1.4) * 4
-          aL = Math.sin(time * 1.2) * 4
-        } else if (talkingNow) {
-          aR = -70 + Math.sin(time * 6) * 22
-          aL = 6
-        } else {
-          aL = Math.sin(time * 1.3 + a.desk) * 3
-          aR = -Math.sin(time * 1.3 + a.desk) * 3
-        }
-        if (p.walking && p.carry) aR = -128
-        setT(c.parts.armL, -18, -51, aL)
-        setT(c.parts.armR, 18, -51, aR)
-        c.parts.mug?.setAttribute('opacity', p.carry ? '1' : '0')
-
-        // head tilt: looks at monitor when typing, nods while talking
-        let tilt = 0
-        if (seated) tilt = -6
-        else if (talkingNow) tilt = Math.sin(time * 5) * 4
-        else if (p.walking) tilt = lean * 0.6
-        setT(c.parts.head, 0, -80 + (seated ? Math.sin(time * 14) * 0.5 : 0), tilt)
+        if (p.walking) { aL = -sw * 32; aR = sw * 32 }
+        else if (handUp) { aR = 180 + Math.sin(sim * 9) * 12; aL = 8 }
+        else if (seated) { aL = 28 + Math.sin(sim * 16) * 8; aR = -28 + Math.sin(sim * 13 + 1) * 8 }
+        else if (talking) { aR = -70 + Math.sin(sim * 7) * 20 }
+        setT(c.parts.armL, -7.6, -20, aL)
+        setT(c.parts.armR, 7.6, -20, aR)
+        c.parts.halo?.setAttribute('opacity', handUp ? (0.55 + Math.sin(sim * 6) * 0.35).toFixed(2) : '0')
         c.parts.shadow?.setAttribute('opacity', sit > 0.5 ? '0' : '1')
-
-        // name tag + bubble follow the character
         const tag = tags.get(a.id)!
-        tag.setAttribute('transform', `translate(${p.x.toFixed(1)} ${(p.y + 15).toFixed(1)})`)
-        tag.setAttribute('opacity', sit > 0.5 ? '0' : '1')
+        tag.setAttribute('transform', `translate(${x.toFixed(1)} ${(y + 8).toFixed(1)})`)
+        tag.setAttribute('opacity', seated && !handUp ? '0.85' : '1')
 
         const bb = bubbles.get(a.id)!
-        if (talkingNow) {
-          const text = talkingNow[2]
+        const text = handUp ? 'approve? ✋' : talking?.[2]
+        if (text) {
           if (bb.shown !== text) {
             bb.text.textContent = text
-            let w = 70
-            try { w = bb.text.getComputedTextLength() } catch { /* not laid out yet */ }
-            const bw = w + 22
-            bb.rect.setAttribute('x', String(-bw / 2))
-            bb.rect.setAttribute('width', String(bw))
+            let w = 50
+            try { w = bb.text.getComputedTextLength() } catch { /* not laid out */ }
+            bb.rect.setAttribute('x', String(-(w + 12) / 2))
+            bb.rect.setAttribute('width', String(w + 12))
+            bb.rect.setAttribute('fill', handUp ? '#fef3c7' : '#fff')
             bb.shown = text
           }
           const bw = Number(bb.rect.getAttribute('width'))
-          const headTop = p.y - 80 - 38 + sitDrop
-          const bx = clamp(p.x, bw / 2 + 4, W - bw / 2 - 4)
-          bb.g.setAttribute('transform', `translate(${bx.toFixed(1)} ${(headTop - 8).toFixed(1)})`)
-          bb.tail.setAttribute('transform', `translate(${(p.x - bx).toFixed(1)} 0)`)
-          const k = clamp((t - talkingNow[0]) / 0.25) * clamp((talkingNow[0] + talkingNow[1] - t) / 0.25)
-          bb.g.setAttribute('opacity', k.toFixed(2))
-        } else {
-          bb.g.setAttribute('opacity', '0')
-        }
+          const bx = clamp(x, bw / 2 + 3, VW - bw / 2 - 3)
+          bb.g.setAttribute('transform', `translate(${bx.toFixed(1)} ${(y - 50 + drop).toFixed(1)})`)
+          bb.tail.setAttribute('transform', `translate(${(x - bx).toFixed(1)} 0)`)
+          bb.cover.setAttribute('transform', `translate(${(x - bx).toFixed(1)} 0)`)
+          const s0 = talking ? talking[0] : ask!.a
+          const s1 = talking ? talking[0] + talking[1] : ask!.b
+          bb.g.setAttribute('opacity', (clamp((t - s0) / 0.2) * clamp((s1 - t) / 0.2)).toFixed(2))
+        } else bb.g.setAttribute('opacity', '0')
       }
-
-      // depth sort: lower on screen = in front
       const sorted = items
-        .map((el) => {
-          const kind = el.getAttribute('data-kind')
-          const y = kind === 'char' ? chars.get(el.getAttribute('data-id') as AgentId)!.y : Number(el.getAttribute('data-y'))
-          return { el, y }
-        })
-        .sort((u, v) => u.y - v.y)
+        .map((el) => ({ el, k: el.dataset.kind === 'char' ? chars.get(el.dataset.id as AgentId)!.k : Number(el.dataset.k) }))
+        .sort((u, v) => u.k - v.k)
       const sig = sorted.map((s) => items.indexOf(s.el)).join(',')
-      if (sig !== order) {
-        order = sig
-        for (const s of sorted) layer.appendChild(s.el)
-      }
+      if (sig !== order) { order = sig; for (const s of sorted) layer.appendChild(s.el) }
+      tickRef.current(sim)
     }
 
-    if (reduce) {
-      frame(22.2) // a calm, static stand-up frame
-      const d = bubbles.get('cursor')!
-      d.g.setAttribute('opacity', '1')
-      return
-    }
-
+    if (reduce) { frame(STATIC_T); return }
     let raf = 0
     let last = performance.now()
     let sim = 0
@@ -764,175 +675,248 @@ function useOfficeLoop(root: React.RefObject<SVGSVGElement | null>, caption: Rea
     raf = requestAnimationFrame(tick)
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting }, { threshold: 0.01 })
     io.observe(svg)
-    return () => {
-      cancelAnimationFrame(raf)
-      io.disconnect()
-    }
-  }, [root, caption, reduce])
+    return () => { cancelAnimationFrame(raf); io.disconnect() }
+  }, [svgRef, reduce])
 }
 
-const PALETTE_CSS = `
-.office-scene,.dark .office-scene{
-  --o-wall:#262d58;--o-wall2:#1f2650;--o-base:#2c3568;--o-floor:#1a2046;--o-floorLine:#272e5c;
-  --o-frame:#3a4578;--o-desk:#4f3a2b;--o-deskTop:#6b4c36;--o-deskLine:#3d2c20;--o-mon:#0b0e1a;--o-kb:#232a40;
-  --o-mug:#f1f5f9;--o-plate:#d7defa;--o-chair:#262d4d;--o-chair2:#333c66;--o-pot:#6e4634;--o-leaf:#2a7a55;--o-leaf2:#1f5d40;
-  --o-machine:#262c44;--o-rug:rgba(129,110,220,.2);--o-rugLine:rgba(120,220,255,.4);
+const STATIC_T = 42
+
+/* --------------------------------- panel --------------------------------- */
+
+function Avatar({ who, size = 20 }: { who: Who; size?: number }) {
+  if (who === 'boss') {
+    return (
+      <span className="inline-flex shrink-0 items-center justify-center bg-[#7E6DAA] text-white font-bold" style={{ width: size, height: size, fontSize: size * 0.5, imageRendering: 'pixelated' }}>
+        B
+      </span>
+    )
+  }
+  const a = byId[who]
+  return (
+    <span className="inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size, background: who === 'dot' ? 'transparent' : '#fff', boxShadow: `inset 0 0 0 1.5px ${who === 'grok' || who === 'cursor' ? '#7dd3fc' : a.color}` }}>
+      <img src={a.logo} alt="" className="object-contain" style={{ width: who === 'dot' ? size : size * 0.72, height: who === 'dot' ? size : size * 0.72 }} />
+    </span>
+  )
 }
-.office-scene .o-scroll{animation:o-scroll 6s linear infinite}
-@keyframes o-scroll{from{transform:translateY(0)}to{transform:translateY(-50px)}}
-.office-scene .o-sway{transform-box:fill-box;transform-origin:50% 100%;animation:o-sway 5s ease-in-out infinite}
-@keyframes o-sway{0%,100%{transform:rotate(-1.6deg)}50%{transform:rotate(1.6deg)}}
-.office-scene .o-steam{animation:o-steam 2.4s ease-in-out infinite}
-@keyframes o-steam{0%{opacity:0;transform:translateY(4px)}40%{opacity:.9}100%{opacity:0;transform:translateY(-6px)}}
-.office-scene .o-cloud{animation:o-cloud 40s ease-in-out infinite alternate}
-@keyframes o-cloud{from{transform:translateX(-14px)}to{transform:translateX(70px)}}
-.office-scene .o-min{animation:o-rot 60s linear infinite}
-.office-scene .o-hour{animation:o-rot 720s linear infinite}
-@keyframes o-rot{to{transform:rotate(360deg)}}
-.office-scene .o-min,.office-scene .o-hour{transform-box:view-box;transform-origin:0 0}
-.office-scene .o-note{animation:o-note 7s ease-in-out infinite}
-.office-scene .o-tw1{animation:o-tw 3.1s ease-in-out infinite}
-.office-scene .o-tw2{animation:o-tw 4.3s ease-in-out -1.4s infinite}
-.office-scene .o-tw3{animation:o-tw 2.6s ease-in-out -.7s infinite}
-@keyframes o-tw{0%,100%{opacity:.95}50%{opacity:.2}}
-.office-scene .o-neon{animation:o-neon 6s ease-in-out infinite}
-@keyframes o-neon{0%,100%{opacity:1}46%{opacity:.95}48%{opacity:.55}50%{opacity:.95}52%{opacity:.7}54%{opacity:1}}
-.office-scene .o-led{animation:o-led 2s ease-in-out infinite}
-@keyframes o-led{0%,100%{opacity:1}50%{opacity:.45}}
-.office-scene .o-fleet{animation:o-fleet 9s ease-in-out infinite}
-@keyframes o-fleet{0%,100%{opacity:.55}50%{opacity:1}}
-@keyframes o-note{0%,100%{transform:translateX(0)}50%{transform:translateX(3px)}}
+
+function statusOf(id: AgentId, t: number): { label: string; tone: 'amber' | 'green' | 'red' | 'blue' | 'gray' } {
+  if (approvalAt(t)?.who === id) return { label: 'awaiting approval', tone: 'amber' }
+  const p = poseOf(id, t)
+  if (id === 'grok' && t >= 8.6 && t < 14) return { label: 'tests failed', tone: 'red' }
+  if (p.walking) return { label: 'walking', tone: 'blue' }
+  if (p.spot.startsWith('W')) return { label: 'stand-up', tone: 'blue' }
+  if (p.spot.startsWith('K')) return { label: 'coffee', tone: 'gray' }
+  if (p.spot === 'PR') return { label: 'printing', tone: 'gray' }
+  return { label: 'working', tone: 'green' }
+}
+const TONE: Record<string, string> = { amber: '#f59e0b', green: '#22c55e', red: '#ef4444', blue: '#38bdf8', gray: '#94a3b8' }
+
+function feedAt(t: number, loop: number, n = 7) {
+  const older = FEED.filter((e) => e.t > t).map((e) => ({ ...e, key: `${loop - 1}-${e.t}`, abs: (loop - 1) * LOOP + e.t }))
+  const now = FEED.filter((e) => e.t <= t).map((e) => ({ ...e, key: `${loop}-${e.t}`, abs: loop * LOOP + e.t }))
+  return [...older, ...now].slice(-n)
+}
+const stamp = (abs: number) => {
+  // 4 s of animation = 1 office minute, the night starts at 02:00
+  const m = (((120 + Math.floor(abs * 0.25)) % 1440) + 1440) % 1440
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
+function Panel({ sim }: { sim: number }) {
+  const t = mod(sim)
+  const loop = Math.floor(sim / LOOP)
+  const ask = approvalAt(t)
+  const done = approvedAt(t)
+  const tasks = 17 + FEED.filter((e) => e.t <= t && e.kind === 'ok').length
+  const tests = t < 8.6 ? 41 : t < 39 ? 41 : 42
+  const testsLabel = t < 6 ? '41/42' : t < 8.6 ? 'running…' : t < 39 ? '41/42' : '42/42'
+  const active = agents.filter((a) => !['coffee', 'printing'].includes(statusOf(a.id, t).label)).length
+  const sessRows = [
+    {
+      name: 'fix/invoice-rounding',
+      who: 'claude' as AgentId,
+      st: t < 34 ? ['queued', 'gray'] : t < 40 ? ['editing', 'blue'] : t < 45.5 ? ['awaiting approval', 'amber'] : t < 49.5 ? ['deploying', 'blue'] : ['deployed ✓', 'green'],
+    },
+    {
+      name: 'officeReducer tests',
+      who: (t < 30 ? 'grok' : 'codex') as AgentId,
+      st: t < 6 ? ['idle', 'gray'] : t < 8.6 ? ['running', 'blue'] : t < 36.5 ? ['failed ✗', 'red'] : t < 39 ? ['running', 'blue'] : ['passing ✓', 'green'],
+    },
+  ]
+  const feed = feedAt(t, loop)
+  const stats = [
+    { label: 'Tasks done', value: String(tasks), bar: tasks / 24, color: '#a78bfa' },
+    { label: 'Tests passing', value: testsLabel, bar: tests / 42, color: '#22c55e' },
+    { label: 'Active agents', value: `${active}/5`, bar: active / 5, color: '#38bdf8' },
+  ]
+  return (
+    <aside className="flex flex-col gap-3 p-3 text-[12px] text-slate-200 bg-[#11131c] font-mono min-h-0">
+      <div className="flex items-center justify-between text-[10px] uppercase tracking-widest text-slate-500">
+        <span>overview</span>
+        <span className="rounded border border-slate-700 px-1.5 py-px normal-case tracking-normal">demo data</span>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {stats.map((s) => (
+          <div key={s.label} className="rounded-md bg-[#181b27] border border-white/5 p-2">
+            <div className="text-[9.5px] text-slate-400 leading-tight">{s.label}</div>
+            <div className="mt-1 text-[15px] font-bold text-slate-100">{s.value}</div>
+            <div className="mt-1.5 h-1 rounded bg-white/10 overflow-hidden">
+              <div className="h-full rounded transition-[width] duration-500" style={{ width: `${Math.round(clamp(s.bar) * 100)}%`, background: s.color }} />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {sessRows.map((r) => (
+          <div key={r.name} className="flex items-center gap-2 rounded-md bg-[#181b27] border px-2 py-1.5" style={{ borderColor: r.st[1] === 'amber' ? '#f59e0b' : 'rgba(255,255,255,.05)' }}>
+            <Avatar who={r.who} size={16} />
+            <span className="truncate text-slate-200">{r.name}</span>
+            <span className="ml-auto shrink-0 text-[10.5px]" style={{ color: TONE[r.st[1]] }}>● {r.st[0]}</span>
+          </div>
+        ))}
+      </div>
+      {(ask || done) && (
+        <div className="iso-card rounded-md border p-2.5" style={{ borderColor: ask ? '#f59e0b' : '#22c55e', background: ask ? 'rgba(245,158,11,.08)' : 'rgba(34,197,94,.08)' }}>
+          <div className="flex items-center gap-2">
+            <Avatar who={(ask ?? done)!.who} size={18} />
+            <span className="font-bold" style={{ color: ask ? '#fbbf24' : '#4ade80' }}>
+              {ask ? `✋ ${byId[ask.who].name} is asking for approval` : `✓ Approved by Boss`}
+            </span>
+          </div>
+          <div className="mt-1.5 rounded bg-black/40 px-2 py-1 text-[11px] text-slate-300 break-all">$ {(ask ?? done)!.cmd}</div>
+          {ask && (
+            <div className="mt-2 flex gap-2" aria-hidden="true">
+              <span className="rounded bg-amber-500 px-2.5 py-0.5 text-[11px] font-bold text-black">Approve</span>
+              <span className="rounded border border-slate-600 px-2.5 py-0.5 text-[11px] text-slate-300">Deny</span>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col rounded-md bg-[#0d0f17] border border-white/5">
+        <div className="border-b border-white/5 px-2.5 py-1.5 text-[11.5px] font-bold text-slate-300"># office-general</div>
+        <ul className="flex flex-col gap-1.5 p-2.5 overflow-hidden" aria-live="off">
+          {feed.map((e) => (
+            <li key={e.key} className="iso-line flex items-start gap-2">
+              <Avatar who={e.who} size={18} />
+              <div className="min-w-0">
+                <div className="text-[10px] text-slate-500">
+                  <span className="font-bold" style={{ color: e.who === 'boss' ? '#c4b5fd' : e.who === 'grok' || e.who === 'cursor' ? '#93c5fd' : byId[e.who].color }}>
+                    {e.who === 'boss' ? 'boss' : byId[e.who].name}
+                  </span>{' '}
+                  {stamp(e.abs)}
+                </div>
+                <div
+                  className={`leading-snug break-words ${e.kind === 'user' ? 'text-white font-semibold' : ''}`}
+                  style={{ color: e.kind === 'fail' ? '#fca5a5' : e.kind === 'ok' || e.kind === 'approve' ? '#86efac' : e.kind === 'ask' ? '#fcd34d' : undefined }}
+                >
+                  {e.text}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </aside>
+  )
+}
+
+function Pills({ sim }: { sim: number }) {
+  const t = mod(sim)
+  return (
+    <div className="flex min-w-0 gap-1.5 overflow-x-auto">
+      {agents.map((a) => {
+        const s = statusOf(a.id, t)
+        const amber = s.tone === 'amber'
+        return (
+          <span
+            key={a.id}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10.5px] transition-colors duration-300"
+            style={{ borderColor: amber ? '#f59e0b' : 'rgba(255,255,255,.1)', background: amber ? 'rgba(245,158,11,.22)' : 'rgba(255,255,255,.04)', color: amber ? '#fde68a' : '#cbd5e1' }}
+            title={`${a.name}: ${s.label}`}
+          >
+            <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: TONE[s.tone] }} />
+            {a.name.toLowerCase().replace(' ', '-')}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+const CSS = `
+.iso-scene .iso-tw1{animation:iso-tw 3.1s ease-in-out infinite}
+.iso-scene .iso-tw2{animation:iso-tw 4.2s ease-in-out -1.3s infinite}
+.iso-scene .iso-tw3{animation:iso-tw 2.5s ease-in-out -.6s infinite}
+@keyframes iso-tw{0%,100%{opacity:.95}50%{opacity:.15}}
+.iso-scene .iso-neon{animation:iso-neon 6s ease-in-out infinite}
+@keyframes iso-neon{0%,100%{opacity:1}47%{opacity:1}48%{opacity:.5}50%{opacity:1}52%{opacity:.7}53%{opacity:1}}
+.iso-scene .iso-led{animation:iso-led 1.8s steps(2) infinite}
+@keyframes iso-led{50%{opacity:.25}}
+.iso-scene .iso-screen{animation:iso-scr 2.4s steps(3) infinite}
+@keyframes iso-scr{0%,100%{opacity:1}33%{opacity:.55}66%{opacity:.85}}
+.iso-scene .iso-sway{animation:iso-sway 5s ease-in-out infinite}
+@keyframes iso-sway{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg)}}
+.iso-scene .iso-note{animation:iso-note 8s steps(1) infinite}
+@keyframes iso-note{0%,49%{transform:translate(0,0)}50%,100%{transform:translate(9px,4.5px)}}
+.iso-line{animation:iso-in .35s ease-out}
+@keyframes iso-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.iso-card{animation:iso-in .3s ease-out}
 @media (prefers-reduced-motion: reduce){
-  .office-scene *{animation:none !important}
+  .iso-scene *,.iso-line,.iso-card{animation:none !important}
 }
 `
 
 export default function Agents() {
   const reduce = !!useReducedMotion()
   const svgRef = useRef<SVGSVGElement>(null)
-  const capRef = useRef<HTMLSpanElement>(null)
-  useOfficeLoop(svgRef, capRef, reduce)
+  const [sim, setSim] = useState(reduce ? STATIC_T : 0)
+  const lastQ = useRef(-1)
+  useOffice(svgRef, reduce, (s) => {
+    const qv = Math.floor(s * 4) / 4
+    if (qv !== lastQ.current) { lastQ.current = qv; setSim(qv) }
+  })
+  const t = mod(sim)
+  const ask = approvalAt(t)
+  let phase = PHASES[0][1]
+  for (const [s, l] of PHASES) if (t >= s) phase = l
+  const caption = ask ? `${byId[ask.who].name}'s hand is up, the session pill is amber, and a card asks for approval.` : phase
 
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-900 py-16 px-4">
-      <style>{PALETTE_CSS}</style>
+      <style>{CSS}</style>
       <div className="max-w-6xl mx-auto">
-        {/* Header */}
         <div className="text-center mb-10">
           <h1 className="text-4xl md:text-5xl font-bold text-neutral-900 dark:text-neutral-50 mb-4">AI Office Team</h1>
           <p className="text-lg text-neutral-600 dark:text-neutral-400 max-w-2xl mx-auto">
-            Watch our AI agents walk around, collaborate, code, and ship features together!
+            A late-night isometric office where our AI agents code, stand up, ask for approval and ship.
             <br />
-            <span className="text-sm">ชมทีม AI เดินไปมา ทำงานร่วมกัน เขียนโค้ด และ deploy feature!</span>
+            <span className="text-sm">ออฟฟิศกลางคืนของทีม AI — เขียนโค้ด ประชุม ขออนุมัติ แล้ว deploy</span>
           </p>
         </div>
 
-        {/* Office scene */}
-        <div className="max-w-5xl mx-auto rounded-2xl shadow-2xl border-4 border-indigo-300/60 dark:border-indigo-500/30 overflow-hidden bg-[#10142a]">
-          <div className="overflow-x-auto">
-            <svg
-              ref={svgRef}
-              className="office-scene block w-full min-w-[640px] h-auto"
-              viewBox={`0 0 ${W} ${H}`}
-              role="img"
-              aria-label="Animated office: Cursor, Grok Bot, Claude, Codex and Dot walking between desks, a meeting table and the coffee corner"
-              fontFamily="'Sarabun','Inter Variable',system-ui,sans-serif"
-            >
-              <defs>
-                <linearGradient id="nightsky" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stopColor="#070a22" />
-                  <stop offset="0.55" stopColor="#161b4a" />
-                  <stop offset="1" stopColor="#2d2a66" />
-                </linearGradient>
-                <radialGradient id="moonhalo">
-                  <stop offset="0" stopColor="#fef9c3" stopOpacity="0.55" />
-                  <stop offset="1" stopColor="#fef9c3" stopOpacity="0" />
-                </radialGradient>
-                <radialGradient id="g-cyan">
-                  <stop offset="0" stopColor="#22d3ee" stopOpacity="0.55" />
-                  <stop offset="0.6" stopColor="#38bdf8" stopOpacity="0.18" />
-                  <stop offset="1" stopColor="#38bdf8" stopOpacity="0" />
-                </radialGradient>
-                <radialGradient id="g-warm">
-                  <stop offset="0" stopColor="#fcd34d" stopOpacity="0.7" />
-                  <stop offset="0.55" stopColor="#f59e0b" stopOpacity="0.25" />
-                  <stop offset="1" stopColor="#f59e0b" stopOpacity="0" />
-                </radialGradient>
-                <radialGradient id="g-pink">
-                  <stop offset="0" stopColor="#f472b6" stopOpacity="0.55" />
-                  <stop offset="1" stopColor="#a855f7" stopOpacity="0" />
-                </radialGradient>
-                <radialGradient id="g-purple">
-                  <stop offset="0" stopColor="#a855f7" stopOpacity="0.6" />
-                  <stop offset="1" stopColor="#7c3aed" stopOpacity="0" />
-                </radialGradient>
-                <linearGradient id="rgb" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0" stopColor="#22d3ee" />
-                  <stop offset="0.35" stopColor="#a855f7" />
-                  <stop offset="0.65" stopColor="#f472b6" />
-                  <stop offset="1" stopColor="#22d3ee" />
-                </linearGradient>
-                <linearGradient id="vig" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stopColor="#03040f" stopOpacity="0.18" />
-                  <stop offset="0.4" stopColor="#03040f" stopOpacity="0" />
-                  <stop offset="0.75" stopColor="#03040f" stopOpacity="0.05" />
-                  <stop offset="1" stopColor="#03040f" stopOpacity="0.22" />
-                </linearGradient>
-                <radialGradient id="vig-r">
-                  <stop offset="0.6" stopColor="#03040f" stopOpacity="0" />
-                  <stop offset="1" stopColor="#03040f" stopOpacity="0.3" />
-                </radialGradient>
-                <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.4" /></filter>
-                <filter id="neon" x="-40%" y="-60%" width="180%" height="220%">
-                  <feGaussianBlur stdDeviation="1.8" result="b" />
-                  <feMerge><feMergeNode in="b" /><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
-                </filter>
-              </defs>
-              <Wall />
-              {/* depth-sorted furniture + characters */}
-              <g data-part="sort">
-                {DESKS.map((_, i) => (
-                  <Chair key={`c${i}`} i={i} />
-                ))}
-                {DESKS.map((_, i) => (
-                  <Desk key={`d${i}`} i={i} />
-                ))}
-                <MeetingTable />
-                <CoffeeCounter />
-                <Plant x={14} y={336} s={0.85} />
-                <Plant x={772} y={496} s={1.15} />
-                <Plant x={606} y={250} s={0.8} />
-                {agents.map((a) => (
-                  <Character key={a.id} a={a} />
-                ))}
-              </g>
-              {/* name tags */}
-              {agents.map((a) => (
-                <g key={`t${a.id}`} data-tag={a.id}>
-                  <rect x={-27} y={-8} width={54} height={14} rx={7} fill="rgba(15,23,42,.72)" />
-                  <text y={2.5} textAnchor="middle" fontSize={8.5} fontWeight={700} fill="#fff">{a.name}</text>
-                </g>
-              ))}
-              {/* night vignette */}
-              <g style={{ pointerEvents: 'none' }}>
-                <rect x={0} y={0} width={W} height={H} fill="url(#vig)" />
-                <rect x={0} y={0} width={W} height={H} fill="url(#vig-r)" />
-              </g>
-              {/* speech bubbles (always on top) */}
-              {agents.map((a) => (
-                <g key={`b${a.id}`} data-bubble={a.id} opacity={0}>
-                  <rect x={-45} y={-26} width={90} height={26} rx={12} fill="#fff" stroke="#cbd5e1" strokeWidth={1.2} />
-                  <path d="M-5,-0.5 L0,8 L5,-0.5 Z" fill="#fff" stroke="#cbd5e1" strokeWidth={1.2} />
-                  <path d="M-4,-1.5 L4,-1.5" stroke="#fff" strokeWidth={3} />
-                  <text y={-8.5} textAnchor="middle" fontSize={12.5} fontWeight={600} fill="#1e293b" />
-                </g>
-              ))}
-            </svg>
+        {/* app window */}
+        <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0e1018] shadow-2xl shadow-black/40">
+          <div className="flex items-center gap-3 border-b border-white/5 bg-[#151822] px-3 py-2">
+            <div className="flex shrink-0 gap-1.5" aria-hidden="true">
+              <span className="h-3 w-3 rounded-full bg-[#ff5f57]" />
+              <span className="h-3 w-3 rounded-full bg-[#febc2e]" />
+              <span className="h-3 w-3 rounded-full bg-[#28c840]" />
+            </div>
+            <span className="shrink-0 font-mono text-[11px] font-semibold tracking-wider text-slate-400">AGENT · AI OFFICE</span>
+            <div className="ml-auto min-w-0"><Pills sim={sim} /></div>
           </div>
-          <div className="px-4 py-2 text-center text-sm font-medium text-indigo-100 bg-[#0b0e22] border-t border-indigo-500/30">
-            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-2 align-middle" />
-            <span ref={capRef}>กำลังเขียนโค้ด · Coding at desks</span>
-            {reduce && <span className="ml-2 text-xs text-neutral-500">(reduced motion: static)</span>}
+          <div className="flex flex-col lg:flex-row">
+            <div className="lg:w-[65%] flex flex-col bg-[#0b0d18] border-b lg:border-b-0 lg:border-r border-white/5">
+              <div className="flex flex-1 items-center overflow-x-auto"><div className="w-full"><Scene svgRef={svgRef} /></div></div>
+              <div className="border-t border-white/5 bg-[#0b0d16] px-3 py-2 font-mono text-[12px] text-slate-300">
+                <span className="mr-2 inline-block h-2 w-2 align-middle" style={{ background: ask ? '#f59e0b' : '#22c55e' }} />
+                {caption}
+                {reduce && <span className="ml-2 text-[10px] text-slate-500">(reduced motion: static frame)</span>}
+              </div>
+            </div>
+            <div className="lg:w-[35%] flex">
+              <div className="w-full"><Panel sim={sim} /></div>
+            </div>
           </div>
         </div>
 
@@ -941,16 +925,10 @@ export default function Agents() {
           <h2 className="text-2xl font-bold text-neutral-900 dark:text-neutral-50 mb-6 text-center">Meet the Team / พบกับทีม</h2>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
             {agents.map((a) => (
-              <div
-                key={a.id}
-                className="flex flex-col items-center gap-3 p-4 bg-white dark:bg-neutral-800 rounded-xl shadow-lg border border-neutral-200 dark:border-neutral-700"
-              >
+              <div key={a.id} className="flex flex-col items-center gap-3 p-4 bg-white dark:bg-neutral-800 rounded-xl shadow-lg border border-neutral-200 dark:border-neutral-700">
                 <div
                   className="w-20 h-20 rounded-full flex items-center justify-center shadow-md"
-                  style={{
-                    backgroundColor: a.id === 'dot' ? 'transparent' : '#fff',
-                    border: a.id === 'dot' ? 'none' : `3px solid ${a.id === 'grok' ? '#555' : a.color}`,
-                  }}
+                  style={{ backgroundColor: a.id === 'dot' ? 'transparent' : '#fff', border: a.id === 'dot' ? 'none' : `3px solid ${a.id === 'grok' ? '#555' : a.color}` }}
                 >
                   <img src={a.logo} alt={a.name} className={a.id === 'dot' ? 'w-20 h-20 object-contain' : 'w-12 h-12 object-contain'} />
                 </div>
@@ -963,20 +941,8 @@ export default function Agents() {
           </div>
         </div>
 
-        {/* Info */}
-        <div className="mt-10 max-w-3xl mx-auto bg-white/50 dark:bg-neutral-800/50 backdrop-blur rounded-xl p-6 border border-neutral-200 dark:border-neutral-700">
-          <h3 className="text-lg font-bold text-neutral-900 dark:text-neutral-100 mb-3">🎬 Watch them:</h3>
-          <ul className="space-y-2 text-sm text-neutral-700 dark:text-neutral-300">
-            <li>• <strong>Walk</strong> between desks, the meeting table and the coffee corner</li>
-            <li>• <strong>Type code</strong> at their desks while the monitors scroll</li>
-            <li>• <strong>Chat</strong> in a stand-up with speech bubbles (Thai / English)</li>
-            <li>• <strong>Pair-review</strong> at a colleague's desk</li>
-            <li>• <strong>Grab coffee</strong> and take a break</li>
-          </ul>
-        </div>
-
         <div className="mt-8 text-center text-sm text-neutral-500">
-          <p>Built with React, TypeScript and SVG • Respects prefers-reduced-motion</p>
+          <p>Built with React, TypeScript and SVG • Stats and feed are illustrative demo data • Respects prefers-reduced-motion</p>
         </div>
       </div>
     </div>
