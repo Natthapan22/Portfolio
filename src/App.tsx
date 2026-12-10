@@ -16,6 +16,7 @@ const Projects = lazy(() => import('./pages/Projects'))
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
 const Experience = lazy(() => import('./pages/Experience'))
 const Contact = lazy(() => import('./pages/Contact'))
+const Agents = lazy(() => import('./pages/Agents'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 
 function Page({ children }: { children: React.ReactNode }) {
@@ -46,7 +47,8 @@ function AnimatedRoutes() {
           <Route path="/projects/:slug" element={p(<ProjectDetail />)} />
           <Route path="/experience" element={p(<Experience />)} />
           <Route path="/contact" element={p(<Contact />)} />
-          <Route path="*" element={p(<NotFound />)} />
+                    <Route path="/agents" element={p(<Agents />)} />
+<Route path="*" element={p(<NotFound />)} />
         </Routes>
       </Suspense>
     </AnimatePresence>
