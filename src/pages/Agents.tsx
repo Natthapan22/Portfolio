@@ -1,546 +1,854 @@
-import { motion, useReducedMotion, AnimatePresence } from 'framer-motion'
-import { useEffect, useState, useRef } from 'react'
+import { useReducedMotion } from 'framer-motion'
+import { useEffect, useRef } from 'react'
+import claudeLogo from '../assets/claude_6073.svg'
+import codexLogo from '../assets/codex_4264.svg'
+import cursorLogo from '../assets/cursor_d58d.svg'
+import grokLogo from '../assets/grokbot_4134.svg'
 import dotImage from '../assets/dot.png'
 
-// Waypoints for character movement (percentages of container width/height)
-type Waypoint = { x: number; y: number; action?: string }
+/* ------------------------------------------------------------------ */
+/*  AI Office – a fully coded SVG office with 5 walking AI agents.      */
+/*  Scene is 800 x 500 units; everything is animated from one rAF loop  */
+/*  that writes transforms straight to the DOM (no React re-renders).   */
+/* ------------------------------------------------------------------ */
 
-const waypoints: Record<string, Waypoint[]> = {
-  cursor: [
-    { x: 15, y: 70 }, // desk 1
-    { x: 50, y: 40 }, // whiteboard
-    { x: 35, y: 70 }, // desk 2
-    { x: 15, y: 70 }  // back to desk 1
-  ],
-  grok: [
-    { x: 35, y: 70 }, // desk 2
-    { x: 80, y: 60 }, // coffee corner
-    { x: 55, y: 70 }, // desk 3
-    { x: 35, y: 70 }  // back to desk 2
-  ],
-  claude: [
-    { x: 55, y: 70 }, // desk 3
-    { x: 50, y: 40 }, // whiteboard
-    { x: 55, y: 70 }  // back to desk 3
-  ],
-  codex: [
-    { x: 75, y: 70 }, // near right
-    { x: 50, y: 40 }, // whiteboard
-    { x: 35, y: 70 }, // desk 2
-    { x: 75, y: 70 }  // back
-  ],
-  dot: [
-    { x: 25, y: 70 }, // between desks
-    { x: 80, y: 60 }, // coffee corner
-    { x: 50, y: 40 }, // whiteboard
-    { x: 25, y: 70 }  // back
-  ]
+const W = 800
+const H = 520
+const LOOP = 70 // seconds for one full office "day"
+
+type Pt = { x: number; y: number }
+type AgentId = 'cursor' | 'claude' | 'codex' | 'grok' | 'dot'
+
+type AgentDef = {
+  id: AgentId
+  name: string
+  role: string
+  color: string // brand colour (ring + shirt)
+  dark: string // darker shade (sleeves)
+  logo: string
+  desk: number // index into DESKS
 }
 
-// Agent data with brand colors
-const agents = [
-  { 
-    id: 'cursor', 
-    name: 'Cursor', 
-    color: '#000000',
-    lightColor: '#555555',
-    messages: ['PR พร้อมรีวิว', 'Code looks good!', 'แก้ไข syntax แล้ว']
-  },
-  { 
-    id: 'grok', 
-    name: 'Grok', 
-    color: '#000000',
-    lightColor: '#374151',
-    messages: ['deploy แล้ว!', 'CI passed ✓', 'ทำ rollback ได้']
-  },
-  { 
-    id: 'claude', 
-    name: 'Claude', 
-    color: '#D97757',
-    lightColor: '#D97757',
-    messages: ['fix bug ให้หน่อย', 'Refactored!', 'เขียน test เพิ่ม']
-  },
-  { 
-    id: 'codex', 
-    name: 'Codex', 
-    color: '#7A9DFF',
-    lightColor: '#6B8FEE',
-    messages: ['Generate แล้ว', 'API ready', 'optimize performance']
-  },
-  { 
-    id: 'dot', 
-    name: 'Dot', 
-    color: '#86DC3D',
-    lightColor: '#86DC3D',
-    messages: ['High five! 🎉', 'Ship it!', 'ทำได้ดีมาก']
-  }
+const agents: AgentDef[] = [
+  { id: 'cursor', name: 'Cursor', role: 'Code editor agent', color: '#2b2b2f', dark: '#17171a', logo: cursorLogo, desk: 0 },
+  { id: 'claude', name: 'Claude', role: 'Reasoning & refactor', color: '#D97757', dark: '#b85f40', logo: claudeLogo, desk: 1 },
+  { id: 'codex', name: 'Codex', role: 'Code generation', color: '#7A9DFF', dark: '#5d7fe0', logo: codexLogo, desk: 2 },
+  { id: 'grok', name: 'Grok Bot', role: 'Team lead / DevOps', color: '#111111', dark: '#000000', logo: grokLogo, desk: 3 },
+  { id: 'dot', name: 'Dot', role: 'Ship-it mascot', color: '#86DC3D', dark: '#62b81f', logo: dotImage, desk: 4 },
 ]
 
-// Logo components - BIGGER and clearer
-function CursorLogo({ size = 48 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 466.73 533.32" xmlns="http://www.w3.org/2000/svg">
-      <path d="M233.37,266.66l231.16,133.46c-1.42,2.46-3.48,4.56-6.03,6.03l-216.06,124.74c-5.61,3.24-12.53,3.24-18.14,0L8.24,406.15c-2.55-1.47-4.61-3.57-6.03-6.03l231.16-133.46h0Z" fill="#72716d"/>
-      <path d="M233.37,0v266.66L2.21,400.12c-1.42-2.46-2.21-5.3-2.21-8.24v-250.44c0-5.89,3.14-11.32,8.24-14.27L224.29,2.43c2.81-1.62,5.94-2.43,9.07-2.43h.01Z" fill="#55544f"/>
-      <path d="M464.52,133.2c-1.42-2.46-3.48-4.56-6.03-6.03L242.43,2.43c-2.8-1.62-5.93-2.43-9.06-2.43v266.66l231.16,133.46c1.42-2.46,2.21-5.3,2.21-8.24v-250.44c0-2.95-.78-5.77-2.21-8.24h-.01Z" fill="#43413c"/>
-      <path d="M448.35,142.54c1.31,2.26,1.49,5.16,0,7.74l-209.83,363.42c-1.41,2.46-5.16,1.45-5.16-1.38v-239.48c0-1.91-.51-3.75-1.44-5.36l216.42-124.95h.01Z" fill="#d6d5d2"/>
-      <path d="M448.35,142.54l-216.42,124.95c-.92-1.6-2.26-2.96-3.92-3.92L20.62,143.83c-2.46-1.41-1.45-5.16,1.38-5.16h419.65c2.98,0,5.4,1.61,6.7,3.87Z" fill="#fff"/>
-    </svg>
-  )
+/* Desks: x = centre, y = front edge (base). Back row along the wall + one in front for Dot. */
+const DESKS: Pt[] = [
+  { x: 95, y: 262 },
+  { x: 225, y: 262 },
+  { x: 355, y: 262 },
+  { x: 485, y: 262 },
+  { x: 110, y: 430 },
+]
+const seatOf = (i: number): Pt => ({ x: DESKS[i].x + 16, y: DESKS[i].y - 4 })
+const exitOf = (i: number): Pt => ({ x: DESKS[i].x + 64, y: DESKS[i].y + (i === 4 ? 12 : 30) })
+
+/* Standing spots */
+const SPOTS: Record<string, Pt> = {
+  D0: seatOf(0), D1: seatOf(1), D2: seatOf(2), D3: seatOf(3), D4: seatOf(4),
+  M0: { x: 352, y: 388 }, // meeting table: back-left
+  M1: { x: 488, y: 388 }, // back-right
+  M2: { x: 288, y: 438 }, // left
+  M3: { x: 552, y: 438 }, // right
+  M4: { x: 420, y: 488 }, // front
+  C0: { x: 714, y: 282 }, // coffee
+  C1: { x: 764, y: 286 },
+  P1: { x: 304, y: 304 }, // visiting Codex's desk
+}
+/* Extra way-points when leaving / entering a spot so nobody walks through furniture */
+const VIA: Record<string, Pt[]> = {
+  M2: [{ x: 262, y: 448 }],
+  M3: [{ x: 578, y: 448 }],
+  M4: [{ x: 596, y: 490 }],
+}
+const deskIndex = (s: string) => (s[0] === 'D' ? Number(s[1]) : -1)
+
+/* Stays: each agent sits / stands somewhere from t0 to t1. In between they walk. */
+type Stay = { a: number; b: number; spot: string }
+const STAYS: Record<AgentId, Stay[]> = {
+  cursor: [
+    { a: 0, b: 12.5, spot: 'D0' },
+    { a: 18, b: 35, spot: 'M0' },
+    { a: 40.5, b: LOOP, spot: 'D0' },
+  ],
+  claude: [
+    { a: 0, b: 10.5, spot: 'D1' },
+    { a: 18, b: 35, spot: 'M1' },
+    { a: 40, b: 53, spot: 'D1' },
+    { a: 57, b: 65.5, spot: 'P1' },
+    { a: 69.5, b: LOOP, spot: 'D1' },
+  ],
+  codex: [
+    { a: 0, b: 13.5, spot: 'D2' },
+    { a: 19, b: 35.5, spot: 'M2' },
+    { a: 42, b: LOOP, spot: 'D2' },
+  ],
+  grok: [
+    { a: 0, b: 11, spot: 'D3' },
+    { a: 17.5, b: 34.5, spot: 'M3' },
+    { a: 41, b: 52, spot: 'C0' },
+    { a: 58, b: LOOP, spot: 'D3' },
+  ],
+  dot: [
+    { a: 0, b: 11.5, spot: 'D4' },
+    { a: 17.5, b: 34.5, spot: 'M4' },
+    { a: 41, b: 52, spot: 'C1' },
+    { a: 59.5, b: LOOP, spot: 'D4' },
+  ],
 }
 
-function GrokLogo({ size = 48 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-      <path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" fill="#000000"/>
-    </svg>
-  )
+/* Speech bubbles: [start, duration, text] */
+const SAY: Record<AgentId, [number, number, string][]> = {
+  cursor: [
+    [2.5, 3, 'กำลัง commit…'],
+    [21.2, 2.5, 'PR พร้อมรีวิว'],
+    [44, 3, 'แก้ syntax แล้ว ✓'],
+    [66, 2.5, 'Code looks good!'],
+  ],
+  claude: [
+    [5.5, 3, 'เขียน test เพิ่ม'],
+    [23.8, 2.5, 'Refactored!'],
+    [49, 2.8, 'ขอ review ก่อนนะ'],
+    [57.8, 2.8, 'ช่วยดู API หน่อย?'],
+    [63, 2.2, 'ขอบคุณ 🙏'],
+  ],
+  codex: [
+    [8, 3, 'Generating…'],
+    [26.4, 2.5, 'API ready ⚡'],
+    [47, 3, 'optimize แล้ว'],
+    [60.6, 2.5, 'ได้เลย! ส่งมา'],
+  ],
+  grok: [
+    [9, 2.4, 'CI passed ✓'],
+    [18.6, 2.5, 'Stand-up! ประชุมเช้า'],
+    [31.6, 2.5, 'Ship it! 🚀'],
+    [42.5, 3, '☕ กาแฟก่อน'],
+    [48.5, 3, 'rollback ได้ทุกเมื่อ'],
+  ],
+  dot: [
+    [4, 3, 'Ship it! 🎉'],
+    [29, 2.5, 'High five! 🙌'],
+    [45.5, 3, 'ขอ latte ด้วย!'],
+    [62, 3, 'ทำได้ดีมาก 👍'],
+  ],
 }
 
-function ClaudeLogo({ size = 48 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-      <path d="m19.6 66.5 19.7-11 .3-1-.3-.5h-1l-3.3-.2-11.2-.3L14 53l-9.5-.5-2.4-.5L0 49l.2-1.5 2-1.3 2.9.2 6.3.5 9.5.6 6.9.4L38 49.1h1.6l.2-.7-.5-.4-.4-.4L29 41l-10.6-7-5.6-4.1-3-2-1.5-2-.6-4.2 2.7-3 3.7.3.9.2 3.7 2.9 8 6.1L37 36l1.5 1.2.6-.4.1-.3-.7-1.1L33 25l-6-10.4-2.7-4.3-.7-2.6c-.3-1-.4-2-.4-3l3-4.2L28 0l4.2.6L33.8 2l2.6 6 4.1 9.3L47 29.9l2 3.8 1 3.4.3 1h.7v-.5l.5-7.2 1-8.7 1-11.2.3-3.2 1.6-3.8 3-2L61 2.6l2 2.9-.3 1.8-1.1 7.7L59 27.1l-1.5 8.2h.9l1-1.1 4.1-5.4 6.9-8.6 3-3.5L77 13l2.3-1.8h4.3l3.1 4.7-1.4 4.9-4.4 5.6-3.7 4.7-5.3 7.1-3.2 5.7.3.4h.7l12-2.6 6.4-1.1 7.6-1.3 3.5 1.6.4 1.6-1.4 3.4-8.2 2-9.6 2-14.3 3.3-.2.1.2.3 6.4.6 2.8.2h6.8l12.6 1 3.3 2 1.9 2.7-.3 2-5.1 2.6-6.8-1.6-16-3.8-5.4-1.3h-.8v.4l4.6 4.5 8.3 7.5L89 80.1l.5 2.4-1.3 2-1.4-.2-9.2-7-3.6-3-8-6.8h-.5v.7l1.8 2.7 9.8 14.7.5 4.5-.7 1.4-2.6 1-2.7-.6-5.8-8-6-9-4.7-8.2-.5.4-2.9 30.2-1.3 1.5-3 1.2-2.5-2-1.4-3 1.4-6.2 1.6-8 1.3-6.4 1.2-7.9.7-2.6v-.2H49L43 72l-9 12.3-7.2 7.6-1.7.7-3-1.5.3-2.8L24 86l10-12.8 6-7.9 4-4.6-.1-.5h-.3L17.2 77.4l-4.7.6-2-2 .2-3 1-1 8-5.5Z" fill="#D97757"/>
-    </svg>
-  )
+const PHASES: [number, string][] = [
+  [0, 'กำลังเขียนโค้ด · Coding at desks'],
+  [12, 'เดินไปประชุม · Heading to stand-up'],
+  [18, 'ประชุมเช้า · Stand-up meeting'],
+  [35, 'กลับไปทำงาน · Back to work'],
+  [41, 'พักกาแฟ · Coffee break'],
+  [57, 'ช่วยกันรีวิว · Pair review'],
+  [65.5, 'ปิดงาน · Wrapping up'],
+]
+
+/* ---------------------------- path helpers ----------------------------- */
+
+const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
+
+function routeBetween(from: string, to: string): Pt[] {
+  const pts: Pt[] = [SPOTS[from]]
+  const fi = deskIndex(from)
+  if (fi >= 0) pts.push(exitOf(fi))
+  else if (VIA[from]) pts.push(...VIA[from])
+  const ti = deskIndex(to)
+  const tail: Pt[] = []
+  if (ti >= 0) tail.push(exitOf(ti))
+  else if (VIA[to]) tail.push(...[...VIA[to]].reverse())
+  pts.push(...tail, SPOTS[to])
+  return pts
 }
 
-function CodexLogo({ size = 48 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <linearGradient id="codex-grad" x1="12" y1="3" x2="12" y2="21" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#B1A7FF"/>
-          <stop offset="0.5" stopColor="#7A9DFF"/>
-          <stop offset="1" stopColor="#3941FF"/>
-        </linearGradient>
-      </defs>
-      <path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="url(#codex-grad)"/>
-    </svg>
-  )
-}
-
-function DotLogo({ size = 48 }: { size?: number }) {
-  return (
-    <img src={dotImage} alt="Dot" style={{ width: size, height: size }} className="object-contain" />
-  )
-}
-
-const logos: Record<string, React.FC<{ size?: number }>> = {
-  cursor: CursorLogo,
-  grok: GrokLogo,
-  claude: ClaudeLogo,
-  codex: CodexLogo,
-  dot: DotLogo
-}
-
-// Walking Character Component
-function WalkingCharacter({ agent, index }: { agent: typeof agents[0], index: number }) {
-  const reduce = useReducedMotion()
-  const [waypointIndex, setWaypointIndex] = useState(0)
-  const [showMessage, setShowMessage] = useState(false)
-  const [messageIndex, setMessageIndex] = useState(0)
-  const [action, setAction] = useState<'walking' | 'typing' | 'talking' | 'idle'>('walking')
-  
-  const Logo = logos[agent.id]
-  const points = waypoints[agent.id] || []
-  const currentPoint = points[waypointIndex] || { x: 20 + index * 15, y: 70 }
-
-  useEffect(() => {
-    if (reduce) return
-
-    // Movement cycle
-    const moveInterval = setInterval(() => {
-      setWaypointIndex((prev) => {
-        const next = (prev + 1) % points.length
-        // Set action based on location
-        if (points[next].y < 50) {
-          setAction('talking')
-        } else if (points[next].x > 75) {
-          setAction('idle')
-        } else {
-          setAction('typing')
-        }
-        return next
-      })
-    }, 4000 + index * 500)
-
-    // Message cycle
-    const msgInterval = setInterval(() => {
-      if (action === 'talking' || Math.random() > 0.6) {
-        setShowMessage(true)
-        setMessageIndex((prev) => (prev + 1) % agent.messages.length)
-        setTimeout(() => setShowMessage(false), 3000)
-      }
-    }, 8000 + index * 1200)
-
-    return () => {
-      clearInterval(moveInterval)
-      clearInterval(msgInterval)
-    }
-  }, [reduce, agent.messages.length, index, points.length, action])
-
-  if (reduce) {
-    return (
-      <div
-        className="absolute"
-        style={{ left: `${currentPoint.x}%`, top: `${currentPoint.y}%` }}
-      >
-        <CharacterBody agent={agent} action="idle" showMessage={false} message="" />
-      </div>
-    )
+function pointOnRoute(route: Pt[], p: number): { pt: Pt; len: number; at: number } {
+  const segs: number[] = []
+  let total = 0
+  for (let i = 1; i < route.length; i++) {
+    const d = dist(route[i - 1], route[i])
+    segs.push(d)
+    total += d
   }
+  let target = p * total
+  for (let i = 0; i < segs.length; i++) {
+    if (target <= segs[i] || i === segs.length - 1) {
+      const u = segs[i] === 0 ? 0 : Math.min(1, target / segs[i])
+      return {
+        pt: { x: route[i].x + (route[i + 1].x - route[i].x) * u, y: route[i].y + (route[i + 1].y - route[i].y) * u },
+        len: total,
+        at: p * total,
+      }
+    }
+    target -= segs[i]
+  }
+  return { pt: route[route.length - 1], len: total, at: total }
+}
 
+const ease = (p: number) => {
+  const s = p * p * (3 - 2 * p)
+  return 0.45 * p + 0.55 * s
+}
+
+type Pose = {
+  x: number
+  y: number
+  walking: boolean
+  stride: number // distance travelled while walking (for the leg cycle)
+  heading: number // -1 left, 1 right
+  spot: string
+  carry: boolean
+}
+
+function poseOf(id: AgentId, tIn: number): Pose {
+  const t = ((tIn % LOOP) + LOOP) % LOOP
+  const stays = STAYS[id]
+  for (let i = 0; i < stays.length; i++) {
+    const s = stays[i]
+    if (t >= s.a && t <= s.b) {
+      const p = SPOTS[s.spot]
+      return { x: p.x, y: p.y, walking: false, stride: 0, heading: 0, spot: s.spot, carry: s.spot[0] === 'C' }
+    }
+  }
+  // between two stays
+  let prev = stays[stays.length - 1]
+  let next = stays[0]
+  for (let i = 0; i < stays.length - 1; i++) {
+    if (t > stays[i].b && t < stays[i + 1].a) {
+      prev = stays[i]
+      next = stays[i + 1]
+    }
+  }
+  const route = routeBetween(prev.spot, next.spot)
+  const p = Math.max(0, Math.min(1, (t - prev.b) / (next.a - prev.b)))
+  const r = pointOnRoute(route, ease(p))
+  const ahead = pointOnRoute(route, Math.min(1, ease(p) + 0.01)).pt
+  return {
+    x: r.pt.x,
+    y: r.pt.y,
+    walking: p > 0 && p < 1,
+    stride: r.at,
+    heading: Math.sign(ahead.x - r.pt.x),
+    spot: prev.spot,
+    carry: prev.spot[0] === 'C',
+  }
+}
+
+/* ------------------------------ scene art ------------------------------ */
+
+const fill = (v: string) => ({ fill: `var(--o-${v})` })
+const stroke = (v: string) => ({ stroke: `var(--o-${v})` })
+
+function CodeLines({ id }: { id: string }) {
+  const rows = [
+    [10, '#7dd3fc'], [22, '#a7f3d0'], [16, '#fda4af'], [28, '#fde68a'], [12, '#c4b5fd'],
+    [20, '#7dd3fc'], [26, '#a7f3d0'], [14, '#fde68a'], [24, '#fda4af'], [18, '#c4b5fd'],
+    [10, '#7dd3fc'], [22, '#a7f3d0'], [16, '#fda4af'], [28, '#fde68a'], [12, '#c4b5fd'],
+    [20, '#7dd3fc'], [26, '#a7f3d0'], [14, '#fde68a'], [24, '#fda4af'], [18, '#c4b5fd'],
+  ] as [number, string][]
   return (
-    <motion.div
-      className="absolute"
-      animate={{
-        left: `${currentPoint.x}%`,
-        top: `${currentPoint.y}%`,
-      }}
-      transition={{
-        duration: 3,
-        ease: 'easeInOut'
-      }}
-    >
-      <CharacterBody 
-        agent={agent} 
-        action={action}
-        showMessage={showMessage}
-        message={agent.messages[messageIndex]}
-      />
-    </motion.div>
+    <g clipPath={`url(#screen-${id})`}>
+      <rect x={-1} y={-1} width={40} height={32} fill="#0f172a" />
+      <g className="o-scroll">
+        {rows.map(([w, c], i) => (
+          <rect key={i} x={(i % 3) * 2 + 3} y={3 + i * 5} width={w} height={2.4} rx={1.2} fill={c} opacity={0.9} />
+        ))}
+      </g>
+    </g>
   )
 }
 
-function CharacterBody({ 
-  agent, 
-  action,
-  showMessage,
-  message
-}: { 
-  agent: typeof agents[0]
-  action: 'walking' | 'typing' | 'talking' | 'idle'
-  showMessage: boolean
-  message: string
-}) {
-  const Logo = logos[agent.id]
-  const reduce = useReducedMotion()
-
+function Chair({ i }: { i: number }) {
+  const s = seatOf(i)
   return (
-    <div className="relative -translate-x-1/2 -translate-y-full">
-      {/* Speech bubble */}
-      <AnimatePresence>
-        {showMessage && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.8, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 whitespace-nowrap z-10"
-          >
-            <div className="bg-white dark:bg-neutral-800 rounded-xl px-4 py-2 shadow-xl border-2 border-neutral-200 dark:border-neutral-700 text-sm font-semibold text-neutral-800 dark:text-neutral-200">
-              {message}
-              <div className="absolute top-full left-1/2 -translate-x-1/2 w-0 h-0 border-l-6 border-r-6 border-t-8 border-transparent border-t-white dark:border-t-neutral-800"></div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Character */}
-      <div className="flex flex-col items-center">
-        {/* Head with LARGE logo */}
-        <motion.div
-          className="relative w-16 h-16 rounded-full flex items-center justify-center mb-1 shadow-lg border-4 border-white dark:border-neutral-700"
-          style={{ 
-            backgroundColor: agent.id === 'dot' ? 'transparent' : 'white'
-          }}
-          animate={reduce ? {} : {
-            y: action === 'walking' ? [-2, 2, -2] : 0,
-          }}
-          transition={reduce ? {} : {
-            duration: 0.5,
-            repeat: action === 'walking' ? Infinity : 0,
-            ease: 'easeInOut'
-          }}
-        >
-          <Logo size={agent.id === 'dot' ? 64 : 48} />
-        </motion.div>
-
-        {/* Body */}
-        <div 
-          className="w-12 h-14 rounded-t-full relative"
-          style={{ 
-            backgroundColor: agent.color,
-            opacity: 0.9
-          }}
-        >
-          {/* Arms */}
-          {action === 'typing' && (
-            <motion.div
-              className="absolute top-4 -left-3 w-6 h-2 rounded-full bg-current"
-              style={{ color: agent.color, opacity: 0.7 }}
-              animate={{ rotate: [-20, -10, -20] }}
-              transition={{ duration: 0.6, repeat: Infinity }}
-            />
-          )}
-          {action === 'typing' && (
-            <motion.div
-              className="absolute top-4 -right-3 w-6 h-2 rounded-full bg-current"
-              style={{ color: agent.color, opacity: 0.7 }}
-              animate={{ rotate: [20, 10, 20] }}
-              transition={{ duration: 0.6, repeat: Infinity, delay: 0.3 }}
-            />
-          )}
-        </div>
-
-        {/* Legs - walking animation */}
-        <div className="flex gap-1">
-          <motion.div
-            className="w-3 h-6 rounded-b-full"
-            style={{ backgroundColor: agent.lightColor }}
-            animate={reduce || action !== 'walking' ? {} : {
-              rotate: [-15, 15, -15],
-              y: [0, -2, 0]
-            }}
-            transition={reduce || action !== 'walking' ? {} : {
-              duration: 0.6,
-              repeat: Infinity,
-              ease: 'easeInOut'
-            }}
-          />
-          <motion.div
-            className="w-3 h-6 rounded-b-full"
-            style={{ backgroundColor: agent.lightColor }}
-            animate={reduce || action !== 'walking' ? {} : {
-              rotate: [15, -15, 15],
-              y: [0, -2, 0]
-            }}
-            transition={reduce || action !== 'walking' ? {} : {
-              duration: 0.6,
-              repeat: Infinity,
-              ease: 'easeInOut',
-              delay: 0.3
-            }}
-          />
-        </div>
-
-        {/* Name tag */}
-        <div className="mt-1 text-xs font-bold px-2 py-0.5 bg-white dark:bg-neutral-800 rounded-full shadow text-neutral-800 dark:text-neutral-200 border border-neutral-200 dark:border-neutral-700">
-          {agent.name}
-        </div>
-      </div>
-    </div>
+    <g data-y={s.y - 6} data-kind="item">
+      <rect x={s.x - 21} y={s.y - 62} width={42} height={50} rx={14} style={fill('chair')} />
+      <rect x={s.x - 17} y={s.y - 58} width={34} height={40} rx={11} style={fill('chair2')} />
+      <rect x={s.x - 3} y={s.y - 14} width={6} height={16} style={fill('chair')} />
+      <ellipse cx={s.x} cy={s.y + 2} rx={22} ry={5} style={fill('chair')} />
+    </g>
   )
 }
 
-// Rich Office Scene
-function OfficeScene() {
-  const reduce = useReducedMotion()
-  
+function Desk({ i }: { i: number }) {
+  const d = DESKS[i]
+  const id = `d${i}`
+  const label = agents.find((a) => a.desk === i)?.name ?? ''
   return (
-    <div className="absolute inset-0 overflow-hidden">
-      {/* Floor with tiles */}
-      <div className="absolute bottom-0 left-0 right-0 h-2/5">
-        <div className="w-full h-full bg-gradient-to-t from-neutral-300 dark:from-neutral-800 to-transparent opacity-80"></div>
-        {/* Floor tiles */}
-        <div className="absolute bottom-0 left-0 right-0 h-1 grid grid-cols-20 gap-px">
-          {Array.from({ length: 20 }).map((_, i) => (
-            <div key={i} className="bg-neutral-400/20 dark:bg-neutral-700/20"></div>
-          ))}
-        </div>
-      </div>
+    <g data-y={d.y} data-kind="item" transform={`translate(${d.x} ${d.y})`}>
+      <ellipse cx={0} cy={4} rx={60} ry={7} fill="rgba(0,0,0,.12)" />
+      {/* top surface */}
+      <path d="M-54,-30 L54,-30 L58,-21 L-58,-21 Z" style={fill('deskTop')} />
+      {/* front panel */}
+      <rect x={-56} y={-21} width={112} height={21} rx={3} style={fill('desk')} />
+      <rect x={-50} y={-17} width={44} height={13} rx={2} style={fill('deskLine')} />
+      <rect x={10} y={-17} width={40} height={13} rx={2} style={fill('deskLine')} />
+      <circle cx={-28} cy={-10.5} r={1.8} style={fill('deskTop')} />
+      <circle cx={30} cy={-10.5} r={1.8} style={fill('deskTop')} />
+      {/* monitor (left of the agent) */}
+      <g transform="translate(-47 -30)">
+        <rect x={15} y={-10} width={8} height={10} style={fill('mon')} />
+        <rect x={7} y={-3} width={24} height={4} rx={1.5} style={fill('mon')} />
+        <rect x={-6} y={-44} width={50} height={36} rx={4} style={fill('mon')} />
+        <defs>
+          <clipPath id={`screen-${id}`}><rect x={0} y={0} width={38} height={28} rx={2} /></clipPath>
+        </defs>
+        <g transform="translate(0 -40)"><CodeLines id={id} /></g>
+        <circle cx={19} cy={-6} r={1} fill="#4ade80" />
+      </g>
+      {/* keyboard + mug + tiny plant */}
+      <rect x={4} y={-31} width={30} height={4} rx={1.5} style={fill('kb')} />
+      <rect x={38} y={-40} width={9} height={10} rx={2} style={fill('mug')} />
+      <path d="M47,-37 q5,0 0,6" stroke="#fff" strokeWidth={1.6} fill="none" opacity={0.8} />
+      {/* name plate */}
+      <rect x={-22} y={-8} width={44} height={0} />
+      <text x={0} y={16} textAnchor="middle" fontSize={8.5} style={{ ...fill('plate'), fontWeight: 600, letterSpacing: 0.6, textTransform: 'uppercase' }}>
+        {label}
+      </text>
+    </g>
+  )
+}
 
-      {/* Window */}
-      <div className="absolute top-8 left-8 w-32 h-24 bg-sky-200 dark:bg-sky-900/30 rounded-lg border-4 border-neutral-700 dark:border-neutral-600 overflow-hidden">
-        <div className="w-full h-full bg-gradient-to-b from-sky-300 to-sky-100 dark:from-sky-800 dark:to-sky-900 opacity-60"></div>
-        <div className="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-1 p-1">
-          <div className="border-2 border-neutral-700/30 dark:border-neutral-500/30"></div>
-          <div className="border-2 border-neutral-700/30 dark:border-neutral-500/30"></div>
-          <div className="border-2 border-neutral-700/30 dark:border-neutral-500/30"></div>
-          <div className="border-2 border-neutral-700/30 dark:border-neutral-500/30"></div>
-        </div>
-      </div>
+function Plant({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
+  return (
+    <g data-y={y} data-kind="item" transform={`translate(${x} ${y}) scale(${s})`}>
+      <ellipse cx={0} cy={2} rx={20} ry={5} fill="rgba(0,0,0,.12)" />
+      <path d="M-14,-26 L14,-26 L10,0 L-10,0 Z" style={fill('pot')} />
+      <g className="o-sway">
+        <path d="M0,-26 C-26,-40 -30,-70 -12,-84 C-6,-62 -2,-46 0,-26Z" style={fill('leaf')} />
+        <path d="M0,-26 C26,-42 32,-72 14,-88 C6,-64 2,-46 0,-26Z" style={fill('leaf2')} />
+        <path d="M0,-26 C-6,-50 -2,-80 6,-100 C14,-78 8,-48 0,-26Z" style={fill('leaf')} />
+        <path d="M0,-26 C-18,-34 -38,-40 -42,-56 C-24,-54 -8,-44 0,-26Z" style={fill('leaf2')} />
+        <path d="M0,-26 C18,-34 36,-38 42,-54 C24,-54 8,-42 0,-26Z" style={fill('leaf')} />
+      </g>
+    </g>
+  )
+}
 
-      {/* Desks with monitors and chairs */}
-      {[0, 1, 2].map((i) => (
-        <div key={`desk-${i}`} className="absolute" style={{ left: `${15 + i * 20}%`, top: '75%' }}>
-          {/* Chair */}
-          <div className="absolute -top-8 left-1/2 -translate-x-1/2 w-10 h-10">
-            <div className="w-8 h-6 bg-neutral-600 dark:bg-neutral-500 rounded-t-lg mx-auto"></div>
-            <div className="w-2 h-4 bg-neutral-700 dark:bg-neutral-600 mx-auto"></div>
-          </div>
-          
-          {/* Desk */}
-          <motion.div
-            className="w-28 h-16 bg-amber-800/60 dark:bg-amber-900/50 rounded-lg border-2 border-amber-900/70 dark:border-amber-800/60 shadow-xl"
-            animate={reduce ? {} : { y: [0, -1, 0] }}
-            transition={reduce ? {} : { duration: 2, repeat: Infinity, delay: i * 0.3 }}
-          >
-            {/* Monitor */}
-            <div className="absolute top-2 left-1/2 -translate-x-1/2 w-20 h-11 bg-neutral-800 dark:bg-neutral-700 rounded border-2 border-neutral-900 dark:border-neutral-800">
-              {/* Screen with scrolling code */}
-              <div className="w-full h-full bg-neutral-900 dark:bg-black rounded p-1 overflow-hidden">
-                <motion.div
-                  className="text-green-400 text-[6px] font-mono leading-tight"
-                  animate={reduce ? {} : { y: [0, -20, 0] }}
-                  transition={reduce ? {} : { duration: 3, repeat: Infinity, ease: 'linear' }}
-                >
-                  <div>{'function deploy() {'}</div>
-                  <div>{'  const build = await'}</div>
-                  <div>{'  compile(src);'}</div>
-                  <div>{'  return build.push();'}</div>
-                  <div>{'}'}</div>
-                  <div>{''}</div>
-                  <div>{'if (tests.pass) {'}</div>
-                  <div>{'  deploy();'}</div>
-                  <div>{'}'}</div>
-                </motion.div>
-              </div>
-              {/* Monitor stand */}
-              <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-8 h-2 bg-neutral-700 dark:bg-neutral-600 rounded"></div>
-            </div>
-          </motion.div>
-        </div>
+function MeetingTable() {
+  const laptops = [-66, -22, 24, 66]
+  return (
+    <g data-y={428} data-kind="item" transform="translate(420 410)">
+      <ellipse cx={0} cy={26} rx={118} ry={22} fill="rgba(0,0,0,.14)" />
+      <path d="M-112,0 L-112,10 A112,30 0 0 0 112,10 L112,0 Z" style={fill('desk')} />
+      <ellipse cx={0} cy={0} rx={112} ry={30} style={fill('deskTop')} />
+      <ellipse cx={0} cy={0} rx={96} ry={23} fill="rgba(255,255,255,.12)" />
+      {laptops.map((x, i) => (
+        <g key={i} transform={`translate(${x} ${i % 2 ? 6 : -6})`}>
+          <rect x={-9} y={-9} width={18} height={11} rx={1.5} style={fill('mon')} />
+          <rect x={-7.5} y={-7.5} width={15} height={8} rx={1} fill={['#38bdf8', '#a7f3d0', '#fda4af', '#fde68a'][i]} opacity={0.85} />
+          <path d="M-11,3 L11,3 L8,6 L-8,6 Z" style={fill('kb')} />
+        </g>
       ))}
-
-      {/* Whiteboard with Kanban */}
-      <motion.div
-        className="absolute left-1/2 -translate-x-1/2 top-12 w-48 h-28 bg-white dark:bg-neutral-100 rounded-lg border-4 border-neutral-700 dark:border-neutral-600 shadow-2xl p-2"
-        animate={reduce ? {} : { rotateY: [0, 3, 0, -3, 0] }}
-        transition={reduce ? {} : { duration: 10, repeat: Infinity }}
-      >
-        <div className="text-center font-bold text-[10px] text-neutral-800 mb-1">Team Kanban</div>
-        <div className="grid grid-cols-3 gap-1 h-[calc(100%-16px)]">
-          {/* Backlog */}
-          <div className="bg-red-100 dark:bg-red-200 rounded p-1">
-            <div className="text-[6px] font-bold text-red-800 mb-1">Backlog</div>
-            <div className="space-y-1">
-              <div className="bg-yellow-200 rounded px-1 text-[5px] text-neutral-800">Bug fix</div>
-              <div className="bg-yellow-200 rounded px-1 text-[5px] text-neutral-800">Tests</div>
-            </div>
-          </div>
-          {/* Doing */}
-          <div className="bg-yellow-100 dark:bg-yellow-200 rounded p-1">
-            <div className="text-[6px] font-bold text-yellow-800 mb-1">Doing</div>
-            <div className="space-y-1">
-              <div className="bg-blue-200 rounded px-1 text-[5px] text-neutral-800">PR #42</div>
-            </div>
-          </div>
-          {/* Done */}
-          <div className="bg-green-100 dark:bg-green-200 rounded p-1">
-            <div className="text-[6px] font-bold text-green-800 mb-1">Done</div>
-            <div className="space-y-1">
-              <div className="bg-green-300 rounded px-1 text-[5px] text-neutral-800">Deploy</div>
-            </div>
-          </div>
-        </div>
-      </motion.div>
-
-      {/* Coffee machine corner */}
-      <div className="absolute right-16 top-1/2 flex flex-col items-center gap-2">
-        {/* Coffee machine */}
-        <div className="w-12 h-16 bg-neutral-700 dark:bg-neutral-600 rounded-lg border-2 border-neutral-800 dark:border-neutral-500 shadow-lg relative">
-          <div className="absolute top-2 left-1/2 -translate-x-1/2 w-8 h-3 bg-sky-400 dark:bg-sky-500 rounded"></div>
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 w-2 h-4 bg-amber-800 dark:bg-amber-700 rounded-b"></div>
-          <motion.div
-            className="absolute bottom-7 left-1/2 -translate-x-1/2 w-1 h-2 bg-amber-700"
-            animate={{ opacity: [0, 1, 0] }}
-            transition={{ duration: 2, repeat: Infinity }}
-          />
-        </div>
-        {/* Coffee cup */}
-        <div className="w-6 h-4 bg-white dark:bg-neutral-200 rounded-b border-2 border-neutral-300 relative">
-          <div className="absolute right-0 top-0 w-2 h-3 border-2 border-neutral-300 rounded-r"></div>
-        </div>
-      </div>
-
-      {/* Plants */}
-      <div className="absolute left-8 bottom-24 w-14 h-20 opacity-70">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-12 h-12 bg-green-600/40 dark:bg-green-700/40 rounded-full blur-sm"></div>
-        <div className="absolute top-2 left-4 w-4 h-12 bg-green-700 dark:bg-green-800 rounded-t-full"></div>
-        <div className="absolute top-2 left-6 w-4 h-10 bg-green-700 dark:bg-green-800 rounded-t-full"></div>
-        <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-10 h-6 bg-amber-900 dark:bg-amber-950 rounded-t-sm"></div>
-      </div>
-
-      <div className="absolute right-24 bottom-24 w-14 h-20 opacity-70">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-12 h-12 bg-green-600/40 dark:bg-green-700/40 rounded-full blur-sm"></div>
-        <div className="absolute top-2 left-4 w-4 h-12 bg-green-700 dark:bg-green-800 rounded-t-full"></div>
-        <div className="absolute top-2 left-6 w-4 h-10 bg-green-700 dark:bg-green-800 rounded-t-full"></div>
-        <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-10 h-6 bg-amber-900 dark:bg-amber-950 rounded-t-sm"></div>
-      </div>
-    </div>
+      <rect x={-4} y={-6} width={8} height={9} rx={2} style={fill('mug')} />
+    </g>
   )
 }
+
+function CoffeeCounter() {
+  return (
+    <g data-y={238} data-kind="item" transform="translate(716 238)">
+      <ellipse cx={0} cy={3} rx={70} ry={6} fill="rgba(0,0,0,.12)" />
+      <rect x={-64} y={-34} width={128} height={34} rx={3} style={fill('desk')} />
+      <rect x={-68} y={-40} width={136} height={9} rx={3} style={fill('deskTop')} />
+      <rect x={-58} y={-26} width={52} height={20} rx={2} style={fill('deskLine')} />
+      <rect x={2} y={-26} width={52} height={20} rx={2} style={fill('deskLine')} />
+      {/* coffee machine */}
+      <g transform="translate(-46 -40)">
+        <rect x={-16} y={-46} width={32} height={46} rx={5} style={fill('machine')} />
+        <rect x={-11} y={-40} width={22} height={9} rx={2} fill="#38bdf8" opacity={0.85} />
+        <circle cx={-6} cy={-24} r={2.2} fill="#f87171" />
+        <circle cx={1} cy={-24} r={2.2} fill="#4ade80" />
+        <rect x={-9} y={-16} width={18} height={4} rx={1} fill="#111" opacity={0.5} />
+        <rect x={-7} y={-10} width={14} height={10} rx={2} style={fill('mug')} />
+        <g className="o-steam">
+          <path d="M-3,-14 q-4,-5 0,-9 q4,-4 0,-9" stroke="#fff" strokeWidth={1.6} fill="none" strokeLinecap="round" />
+        </g>
+      </g>
+      {/* cups + jar */}
+      <rect x={14} y={-52} width={9} height={12} rx={2} style={fill('mug')} />
+      <rect x={28} y={-50} width={9} height={10} rx={2} fill="#f87171" />
+      <rect x={42} y={-58} width={14} height={18} rx={4} fill="#fde68a" opacity={0.9} />
+      <text x={0} y={16} textAnchor="middle" fontSize={8.5} style={{ ...fill('plate'), fontWeight: 600, letterSpacing: 0.6 }}>
+        COFFEE ☕
+      </text>
+    </g>
+  )
+}
+
+function Wall() {
+  return (
+    <g>
+      {/* wall + baseboard */}
+      <rect x={0} y={0} width={W} height={215} style={fill('wall')} />
+      <rect x={0} y={150} width={W} height={65} style={fill('wall2')} />
+      <rect x={0} y={206} width={W} height={9} style={fill('base')} />
+      {/* floor */}
+      <rect x={0} y={215} width={W} height={H - 215} style={fill('floor')} />
+      {Array.from({ length: 9 }).map((_, i) => (
+        <rect key={i} x={0} y={238 + i * 31} width={W} height={1.4} style={fill('floorLine')} />
+      ))}
+      {Array.from({ length: 16 }).map((_, i) =>
+        Array.from({ length: 9 }).map((__, j) => (
+          <rect key={`${i}-${j}`} x={((i * 97 + j * 53) % 800) } y={239 + j * 31} width={1.4} height={30} style={fill('floorLine')} opacity={0.6} />
+        )),
+      )}
+      {/* windows */}
+      {[40, 232].map((x, k) => (
+        <g key={x} transform={`translate(${x} 32)`}>
+          <rect x={-5} y={-5} width={160} height={110} rx={6} style={fill('frame')} />
+          <rect x={0} y={0} width={150} height={100} rx={3} fill="url(#sky)" />
+          <circle cx={k ? 40 : 112} cy={28} r={11} fill="#fde68a" opacity={0.9} />
+          <g className="o-cloud" opacity={0.85}>
+            <ellipse cx={34} cy={34} rx={20} ry={7} fill="#fff" />
+            <ellipse cx={48} cy={29} rx={13} ry={7} fill="#fff" />
+          </g>
+          <path d="M0,100 L0,82 L18,82 L18,70 L38,70 L38,88 L56,88 L56,60 L80,60 L80,92 L102,92 L102,74 L124,74 L124,86 L150,86 L150,100Z" fill="#8aa0c2" opacity={0.45} />
+          <rect x={73} y={0} width={4} height={100} style={fill('frame')} />
+          <rect x={0} y={48} width={150} height={4} style={fill('frame')} />
+        </g>
+      ))}
+      {/* wall clock */}
+      <g transform="translate(468 66)">
+        <circle r={24} style={fill('frame')} />
+        <circle r={20} fill="#fff" />
+        {Array.from({ length: 12 }).map((_, i) => (
+          <rect key={i} x={-0.8} y={-18} width={1.6} height={i % 3 === 0 ? 5 : 3} fill="#64748b" transform={`rotate(${i * 30})`} />
+        ))}
+        <g className="o-min"><rect x={-1} y={-15} width={2} height={15} rx={1} fill="#334155" /></g>
+        <g className="o-hour"><rect x={-1.4} y={-10} width={2.8} height={10} rx={1.4} fill="#334155" /></g>
+        <circle r={2} fill="#ef4444" />
+      </g>
+      {/* kanban whiteboard */}
+      <g transform="translate(520 28)">
+        <rect x={-4} y={-4} width={148} height={96} rx={5} style={fill('frame')} />
+        <rect width={140} height={88} rx={3} fill="#f8fafc" />
+        {['TODO', 'DOING', 'DONE'].map((c, i) => (
+          <g key={c} transform={`translate(${6 + i * 45} 6)`}>
+            <text x={20} y={8} fontSize={7} fontWeight={700} textAnchor="middle" fill="#64748b">{c}</text>
+            <line x1={0} y1={12} x2={40} y2={12} stroke="#cbd5e1" strokeWidth={1} />
+            {Array.from({ length: i === 1 ? 2 : i === 0 ? 3 : 2 }).map((_, k) => (
+              <g key={k} className={i === 1 && k === 1 ? 'o-note' : undefined}>
+                <rect x={2} y={16 + k * 22} width={36} height={18} rx={2} fill={['#fde68a', '#bbf7d0', '#fbcfe8', '#bae6fd'][(i + k) % 4]} />
+                <rect x={6} y={21 + k * 22} width={20} height={2.2} rx={1} fill="#64748b" opacity={0.6} />
+                <rect x={6} y={26 + k * 22} width={26} height={2.2} rx={1} fill="#64748b" opacity={0.4} />
+              </g>
+            ))}
+          </g>
+        ))}
+      </g>
+      {/* sign */}
+      <g transform="translate(652 34)">
+        <rect width={132} height={34} rx={6} style={fill('frame')} />
+        <text x={66} y={15} textAnchor="middle" fontSize={11} fontWeight={800} letterSpacing={1.4} fill="#fff">SUPERSIX</text>
+        <text x={66} y={27} textAnchor="middle" fontSize={8.5} fontWeight={600} letterSpacing={2.2} fill="#fff" opacity={0.75}>AI OFFICE</text>
+      </g>
+      {/* meeting rug */}
+      <ellipse cx={420} cy={428} rx={190} ry={62} style={fill('rug')} />
+      <ellipse cx={420} cy={428} rx={176} ry={54} fill="none" strokeWidth={2} strokeDasharray="6 5" style={stroke('rugLine')} />
+    </g>
+  )
+}
+
+/* ------------------------------ characters ----------------------------- */
+
+function Character({ a }: { a: AgentDef }) {
+  const skin = a.id === 'dot' ? a.color : '#f1c7a1'
+  return (
+    <g data-part="root" data-kind="char" data-id={a.id}>
+      <ellipse data-part="shadow" cx={0} cy={2} rx={17} ry={5} fill="rgba(0,0,0,.2)" />
+      {/* legs */}
+      <g data-part="legL">
+        <rect x={-5} y={0} width={10} height={26} rx={4.5} fill="#3b4254" />
+        <rect x={-7} y={22} width={14} height={8} rx={4} fill="#f8fafc" />
+      </g>
+      <g data-part="legR">
+        <rect x={-5} y={0} width={10} height={26} rx={4.5} fill="#3b4254" />
+        <rect x={-7} y={22} width={14} height={8} rx={4} fill="#f8fafc" />
+      </g>
+      <g data-part="body">
+        {/* arms behind torso */}
+        <g data-part="armL">
+          <rect x={-4.5} y={-1} width={9} height={26} rx={4.5} fill={a.dark} />
+          <circle cx={0} cy={25} r={5} fill={skin} />
+        </g>
+        <rect x={-15} y={-57} width={30} height={36} rx={11} fill={a.color} />
+        <rect x={-15} y={-31} width={30} height={5} fill="rgba(0,0,0,.18)" />
+        <path d="M-6,-57 L0,-49 L6,-57 Z" fill="#fff" opacity={0.85} />
+        <g data-part="armR">
+          <rect x={-4.5} y={-1} width={9} height={26} rx={4.5} fill={a.dark} />
+          <circle cx={0} cy={25} r={5} fill={skin} />
+          <g data-part="mug" opacity={0}>
+            <rect x={2} y={17} width={11} height={13} rx={2.5} fill="#fff" stroke="#cbd5e1" />
+            <path d="M13,20 q6,0 0,8" stroke="#cbd5e1" strokeWidth={2} fill="none" />
+            <rect x={4} y={19} width={7} height={3} rx={1} fill="#92400e" />
+          </g>
+        </g>
+        {/* head / logo badge */}
+        <g data-part="head" transform="translate(0 -80)">
+          {a.id === 'dot' ? (
+            <image href={a.logo} x={-33} y={-35} width={66} height={66} />
+          ) : (
+            <>
+              <circle r={27} fill="#fff" stroke={a.id === 'grok' ? '#555' : a.color} strokeWidth={4} />
+              <circle r={22.5} fill="#fff" />
+              <image
+                href={a.logo}
+                x={-18}
+                y={-18}
+                width={36}
+                height={36}
+                preserveAspectRatio="xMidYMid meet"
+              />
+            </>
+          )}
+        </g>
+      </g>
+    </g>
+  )
+}
+
+/* ------------------------------- page ---------------------------------- */
+
+const clamp = (v: number, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v))
+
+function useOfficeLoop(root: React.RefObject<SVGSVGElement | null>, caption: React.RefObject<HTMLSpanElement | null>, reduce: boolean) {
+  useEffect(() => {
+    const svg = root.current
+    if (!svg) return
+    const q = <T extends Element>(sel: string, from: ParentNode = svg) => from.querySelector(sel) as T | null
+
+    const items = Array.from(svg.querySelectorAll<SVGGElement>('[data-kind="item"], [data-kind="char"]'))
+    const layer = q<SVGGElement>('[data-part="sort"]')!
+    const bubbles = new Map<AgentId, { g: SVGGElement; rect: SVGRectElement; text: SVGTextElement; tail: SVGPathElement; shown: string }>()
+    const chars = new Map<AgentId, { root: SVGGElement; parts: Record<string, SVGGElement | SVGElement | null>; y: number }>()
+    const tags = new Map<AgentId, SVGGElement>()
+
+    for (const a of agents) {
+      const r = q<SVGGElement>(`[data-kind="char"][data-id="${a.id}"]`)!
+      const parts: Record<string, SVGGElement | SVGElement | null> = {}
+      for (const n of ['shadow', 'legL', 'legR', 'body', 'armL', 'armR', 'head', 'mug']) parts[n] = q(`[data-part="${n}"]`, r)
+      chars.set(a.id, { root: r, parts, y: 0 })
+      const b = q<SVGGElement>(`[data-bubble="${a.id}"]`)!
+      bubbles.set(a.id, {
+        g: b,
+        rect: q<SVGRectElement>('rect', b)!,
+        text: q<SVGTextElement>('text', b)!,
+        tail: q<SVGPathElement>('path', b)!,
+        shown: '',
+      })
+      tags.set(a.id, q<SVGGElement>(`[data-tag="${a.id}"]`)!)
+    }
+
+    let order = ''
+    let lastPhase = -1
+
+    const setT = (el: Element | null | undefined, x: number, y: number, rot = 0) =>
+      el?.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${rot.toFixed(2)})`)
+
+    const frame = (time: number) => {
+      const t = ((time % LOOP) + LOOP) % LOOP
+
+      // caption
+      let ph = 0
+      PHASES.forEach(([s], i) => { if (t >= s) ph = i })
+      if (ph !== lastPhase) {
+        lastPhase = ph
+        if (caption.current) caption.current.textContent = PHASES[ph][1]
+      }
+
+      for (const a of agents) {
+        const c = chars.get(a.id)!
+        const p = poseOf(a.id, time)
+        const seat = seatOf(a.desk)
+        const sit = clamp(1 - dist(p, seat) / 26)
+        const seated = sit > 0.98 && !p.walking
+        const talkingNow = SAY[a.id].find(([s, d]) => t >= s && t < s + d)
+
+        const cyc = (p.stride / 17) * Math.PI // one step every ~17 units
+        const sw = p.walking ? Math.sin(cyc) : 0
+        const bob = p.walking ? -Math.abs(Math.cos(cyc)) * 3.4 : Math.sin(time * 2 + a.desk) * 0.8
+        const lean = p.walking ? p.heading * 4 : 0
+        const sitDrop = 15 * sit
+
+        c.y = p.y
+        c.root.setAttribute('transform', `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)})`)
+
+        // legs: swing while walking, tucked forward when sitting
+        const legAmp = 30 * (1 - sit)
+        setT(c.parts.legL, -6, -27 + sitDrop * 0.3, sw * legAmp)
+        setT(c.parts.legR, 6, -27 + sitDrop * 0.3, -sw * legAmp)
+        // lift feet on each step
+        if (c.parts.legL && p.walking) c.parts.legL.setAttribute('transform', `translate(-6 ${(-27 - Math.max(0, sw) * 3).toFixed(2)}) rotate(${(sw * legAmp).toFixed(2)})`)
+        if (c.parts.legR && p.walking) c.parts.legR.setAttribute('transform', `translate(6 ${(-27 - Math.max(0, -sw) * 3).toFixed(2)}) rotate(${(-sw * legAmp).toFixed(2)})`)
+
+        // body
+        setT(c.parts.body, 0, bob + sitDrop, lean)
+
+        // arms
+        let aL = 0
+        let aR = 0
+        if (p.walking) {
+          aL = -sw * 34
+          aR = sw * 34
+        } else if (seated) {
+          const k = Math.sin(time * 14)
+          const k2 = Math.sin(time * 11 + 1)
+          aL = 18 + k * 7
+          aR = -18 + k2 * 7
+        } else if (p.carry) {
+          aR = -128 + Math.sin(time * 1.4) * 4
+          aL = Math.sin(time * 1.2) * 4
+        } else if (talkingNow) {
+          aR = -70 + Math.sin(time * 6) * 22
+          aL = 6
+        } else {
+          aL = Math.sin(time * 1.3 + a.desk) * 3
+          aR = -Math.sin(time * 1.3 + a.desk) * 3
+        }
+        if (p.walking && p.carry) aR = -128
+        setT(c.parts.armL, -18, -51, aL)
+        setT(c.parts.armR, 18, -51, aR)
+        c.parts.mug?.setAttribute('opacity', p.carry ? '1' : '0')
+
+        // head tilt: looks at monitor when typing, nods while talking
+        let tilt = 0
+        if (seated) tilt = -6
+        else if (talkingNow) tilt = Math.sin(time * 5) * 4
+        else if (p.walking) tilt = lean * 0.6
+        setT(c.parts.head, 0, -80 + (seated ? Math.sin(time * 14) * 0.5 : 0), tilt)
+        c.parts.shadow?.setAttribute('opacity', sit > 0.5 ? '0' : '1')
+
+        // name tag + bubble follow the character
+        const tag = tags.get(a.id)!
+        tag.setAttribute('transform', `translate(${p.x.toFixed(1)} ${(p.y + 15).toFixed(1)})`)
+        tag.setAttribute('opacity', sit > 0.5 ? '0' : '1')
+
+        const bb = bubbles.get(a.id)!
+        if (talkingNow) {
+          const text = talkingNow[2]
+          if (bb.shown !== text) {
+            bb.text.textContent = text
+            let w = 70
+            try { w = bb.text.getComputedTextLength() } catch { /* not laid out yet */ }
+            const bw = w + 22
+            bb.rect.setAttribute('x', String(-bw / 2))
+            bb.rect.setAttribute('width', String(bw))
+            bb.shown = text
+          }
+          const bw = Number(bb.rect.getAttribute('width'))
+          const headTop = p.y - 80 - 38 + sitDrop
+          const bx = clamp(p.x, bw / 2 + 4, W - bw / 2 - 4)
+          bb.g.setAttribute('transform', `translate(${bx.toFixed(1)} ${(headTop - 8).toFixed(1)})`)
+          bb.tail.setAttribute('transform', `translate(${(p.x - bx).toFixed(1)} 0)`)
+          const k = clamp((t - talkingNow[0]) / 0.25) * clamp((talkingNow[0] + talkingNow[1] - t) / 0.25)
+          bb.g.setAttribute('opacity', k.toFixed(2))
+        } else {
+          bb.g.setAttribute('opacity', '0')
+        }
+      }
+
+      // depth sort: lower on screen = in front
+      const sorted = items
+        .map((el) => {
+          const kind = el.getAttribute('data-kind')
+          const y = kind === 'char' ? chars.get(el.getAttribute('data-id') as AgentId)!.y : Number(el.getAttribute('data-y'))
+          return { el, y }
+        })
+        .sort((u, v) => u.y - v.y)
+      const sig = sorted.map((s) => items.indexOf(s.el)).join(',')
+      if (sig !== order) {
+        order = sig
+        for (const s of sorted) layer.appendChild(s.el)
+      }
+    }
+
+    if (reduce) {
+      frame(22.2) // a calm, static stand-up frame
+      const d = bubbles.get('cursor')!
+      d.g.setAttribute('opacity', '1')
+      return
+    }
+
+    let raf = 0
+    let last = performance.now()
+    let sim = 0
+    let visible = true
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick)
+      const dt = Math.min(0.1, (now - last) / 1000)
+      last = now
+      if (!visible) return
+      sim += dt
+      frame(sim)
+    }
+    frame(0)
+    raf = requestAnimationFrame(tick)
+    const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting }, { threshold: 0.01 })
+    io.observe(svg)
+    return () => {
+      cancelAnimationFrame(raf)
+      io.disconnect()
+    }
+  }, [root, caption, reduce])
+}
+
+const PALETTE_CSS = `
+.office-scene{
+  --o-wall:#e9eff8;--o-wall2:#dde6f3;--o-base:#c9d5e6;--o-floor:#efe6d8;--o-floorLine:#dfd3c0;
+  --o-frame:#6b7a99;--o-desk:#c58f5f;--o-deskTop:#e1b88a;--o-deskLine:#b17a4b;--o-mon:#2c3447;--o-kb:#4b5568;
+  --o-mug:#fff;--o-plate:#6b4a2d;--o-chair:#4b5563;--o-chair2:#667085;--o-pot:#b9714a;--o-leaf:#3f9a5e;--o-leaf2:#2f7d4a;
+  --o-machine:#4b5563;--o-rug:rgba(169,155,203,.28);--o-rugLine:rgba(126,109,170,.55);
+}
+.dark .office-scene{
+  --o-wall:#232938;--o-wall2:#1d2230;--o-base:#171b27;--o-floor:#2a2823;--o-floorLine:#37342d;
+  --o-frame:#3b4560;--o-desk:#8a5f3d;--o-deskTop:#a97b53;--o-deskLine:#744c2d;--o-mon:#0e121c;--o-kb:#2a3142;
+  --o-mug:#e5e7eb;--o-plate:#e8cfae;--o-chair:#2a303d;--o-chair2:#3a4252;--o-pot:#8f5538;--o-leaf:#2f8050;--o-leaf2:#23663e;
+  --o-machine:#2f3644;--o-rug:rgba(169,155,203,.2);--o-rugLine:rgba(169,155,203,.5);
+}
+.office-scene .o-scroll{animation:o-scroll 6s linear infinite}
+@keyframes o-scroll{from{transform:translateY(0)}to{transform:translateY(-50px)}}
+.office-scene .o-sway{transform-box:fill-box;transform-origin:50% 100%;animation:o-sway 5s ease-in-out infinite}
+@keyframes o-sway{0%,100%{transform:rotate(-1.6deg)}50%{transform:rotate(1.6deg)}}
+.office-scene .o-steam{animation:o-steam 2.4s ease-in-out infinite}
+@keyframes o-steam{0%{opacity:0;transform:translateY(4px)}40%{opacity:.9}100%{opacity:0;transform:translateY(-6px)}}
+.office-scene .o-cloud{animation:o-cloud 40s ease-in-out infinite alternate}
+@keyframes o-cloud{from{transform:translateX(-14px)}to{transform:translateX(70px)}}
+.office-scene .o-min{animation:o-rot 60s linear infinite}
+.office-scene .o-hour{animation:o-rot 720s linear infinite}
+@keyframes o-rot{to{transform:rotate(360deg)}}
+.office-scene .o-min,.office-scene .o-hour{transform-box:view-box;transform-origin:0 0}
+.office-scene .o-note{animation:o-note 7s ease-in-out infinite}
+@keyframes o-note{0%,100%{transform:translateX(0)}50%{transform:translateX(3px)}}
+@media (prefers-reduced-motion: reduce){
+  .office-scene *{animation:none !important}
+}
+`
 
 export default function Agents() {
+  const reduce = !!useReducedMotion()
+  const svgRef = useRef<SVGSVGElement>(null)
+  const capRef = useRef<HTMLSpanElement>(null)
+  useOfficeLoop(svgRef, capRef, reduce)
+
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-900 py-16 px-4">
+      <style>{PALETTE_CSS}</style>
       <div className="max-w-6xl mx-auto">
         {/* Header */}
-        <div className="text-center mb-12">
-          <h1 className="text-4xl md:text-5xl font-bold text-neutral-900 dark:text-neutral-50 mb-4">
-            AI Office Team
-          </h1>
+        <div className="text-center mb-10">
+          <h1 className="text-4xl md:text-5xl font-bold text-neutral-900 dark:text-neutral-50 mb-4">AI Office Team</h1>
           <p className="text-lg text-neutral-600 dark:text-neutral-400 max-w-2xl mx-auto">
-            Watch our AI agents walk around, collaborate, code, and ship features together! 
+            Watch our AI agents walk around, collaborate, code, and ship features together!
             <br />
             <span className="text-sm">ชมทีม AI เดินไปมา ทำงานร่วมกัน เขียนโค้ด และ deploy feature!</span>
           </p>
         </div>
 
-        {/* Office Scene Container */}
-        <div className="relative w-full aspect-[16/9] max-w-5xl mx-auto bg-gradient-to-b from-sky-100 via-sky-50 to-neutral-100 dark:from-neutral-800 dark:via-neutral-850 dark:to-neutral-900 rounded-2xl shadow-2xl border-4 border-neutral-300 dark:border-neutral-700 overflow-hidden">
-          <OfficeScene />
-          
-          {/* Walking AI Agents */}
-          {agents.map((agent, index) => (
-            <WalkingCharacter key={agent.id} agent={agent} index={index} />
-          ))}
-        </div>
-
-        {/* Legend */}
-        <div className="mt-12 max-w-3xl mx-auto">
-          <h2 className="text-2xl font-bold text-neutral-900 dark:text-neutral-50 mb-6 text-center">
-            Meet the Team / พบกับทีม
-          </h2>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-            {agents.map((agent) => {
-              const Logo = logos[agent.id]
-              return (
-                <div key={agent.id} className="flex flex-col items-center gap-3 p-4 bg-white dark:bg-neutral-800 rounded-xl shadow-lg border border-neutral-200 dark:border-neutral-700">
-                  <div 
-                    className="w-16 h-16 rounded-full flex items-center justify-center shadow-md border-2 border-neutral-200 dark:border-neutral-600"
-                    style={{ backgroundColor: agent.id === 'dot' ? 'transparent' : 'white' }}
-                  >
-                    <Logo size={agent.id === 'dot' ? 64 : 48} />
-                  </div>
-                  <span className="font-bold text-sm text-neutral-900 dark:text-neutral-100 text-center">
-                    {agent.name}
-                  </span>
-                </div>
-              )
-            })}
+        {/* Office scene */}
+        <div className="max-w-5xl mx-auto rounded-2xl shadow-2xl border-4 border-neutral-300 dark:border-neutral-700 overflow-hidden bg-neutral-100 dark:bg-neutral-800">
+          <div className="overflow-x-auto">
+            <svg
+              ref={svgRef}
+              className="office-scene block w-full min-w-[640px] h-auto"
+              viewBox={`0 0 ${W} ${H}`}
+              role="img"
+              aria-label="Animated office: Cursor, Grok Bot, Claude, Codex and Dot walking between desks, a meeting table and the coffee corner"
+              fontFamily="'Sarabun','Inter Variable',system-ui,sans-serif"
+            >
+              <defs>
+                <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="#8ec5ff" />
+                  <stop offset="1" stopColor="#dff0ff" />
+                </linearGradient>
+              </defs>
+              <Wall />
+              {/* depth-sorted furniture + characters */}
+              <g data-part="sort">
+                {DESKS.map((_, i) => (
+                  <Chair key={`c${i}`} i={i} />
+                ))}
+                {DESKS.map((_, i) => (
+                  <Desk key={`d${i}`} i={i} />
+                ))}
+                <MeetingTable />
+                <CoffeeCounter />
+                <Plant x={14} y={336} s={0.85} />
+                <Plant x={772} y={496} s={1.15} />
+                <Plant x={606} y={250} s={0.8} />
+                {agents.map((a) => (
+                  <Character key={a.id} a={a} />
+                ))}
+              </g>
+              {/* name tags */}
+              {agents.map((a) => (
+                <g key={`t${a.id}`} data-tag={a.id}>
+                  <rect x={-27} y={-8} width={54} height={14} rx={7} fill="rgba(15,23,42,.72)" />
+                  <text y={2.5} textAnchor="middle" fontSize={8.5} fontWeight={700} fill="#fff">{a.name}</text>
+                </g>
+              ))}
+              {/* speech bubbles (always on top) */}
+              {agents.map((a) => (
+                <g key={`b${a.id}`} data-bubble={a.id} opacity={0}>
+                  <rect x={-45} y={-26} width={90} height={26} rx={12} fill="#fff" stroke="#cbd5e1" strokeWidth={1.2} />
+                  <path d="M-5,-0.5 L0,8 L5,-0.5 Z" fill="#fff" stroke="#cbd5e1" strokeWidth={1.2} />
+                  <path d="M-4,-1.5 L4,-1.5" stroke="#fff" strokeWidth={3} />
+                  <text y={-8.5} textAnchor="middle" fontSize={12.5} fontWeight={600} fill="#1e293b" />
+                </g>
+              ))}
+            </svg>
+          </div>
+          <div className="px-4 py-2 text-center text-sm font-medium text-neutral-700 dark:text-neutral-200 bg-white/70 dark:bg-neutral-900/60 border-t border-neutral-200 dark:border-neutral-700">
+            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-2 align-middle" />
+            <span ref={capRef}>กำลังเขียนโค้ด · Coding at desks</span>
+            {reduce && <span className="ml-2 text-xs text-neutral-500">(reduced motion: static)</span>}
           </div>
         </div>
 
-        {/* Features Info */}
-        <div className="mt-10 max-w-3xl mx-auto bg-white/50 dark:bg-neutral-800/50 backdrop-blur rounded-xl p-6 border border-neutral-200 dark:border-neutral-700">
-          <h3 className="text-lg font-bold text-neutral-900 dark:text-neutral-100 mb-3">
-            🎬 Watch them:
-          </h3>
-          <ul className="space-y-2 text-sm text-neutral-700 dark:text-neutral-300">
-            <li>• <strong>Walk around</strong> between desks, whiteboard, and coffee corner</li>
-            <li>• <strong>Type code</strong> at their desks with animated arms</li>
-            <li>• <strong>Chat with each other</strong> using speech bubbles (Thai/English)</li>
-            <li>• <strong>Move tasks</strong> on the Kanban board</li>
-            <li>• <strong>Get coffee</strong> and take breaks</li>
-          </ul>
+        {/* Legend */}
+        <div className="mt-12 max-w-4xl mx-auto">
+          <h2 className="text-2xl font-bold text-neutral-900 dark:text-neutral-50 mb-6 text-center">Meet the Team / พบกับทีม</h2>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+            {agents.map((a) => (
+              <div
+                key={a.id}
+                className="flex flex-col items-center gap-3 p-4 bg-white dark:bg-neutral-800 rounded-xl shadow-lg border border-neutral-200 dark:border-neutral-700"
+              >
+                <div
+                  className="w-20 h-20 rounded-full flex items-center justify-center shadow-md"
+                  style={{
+                    backgroundColor: a.id === 'dot' ? 'transparent' : '#fff',
+                    border: a.id === 'dot' ? 'none' : `3px solid ${a.id === 'grok' ? '#555' : a.color}`,
+                  }}
+                >
+                  <img src={a.logo} alt={a.name} className={a.id === 'dot' ? 'w-20 h-20 object-contain' : 'w-12 h-12 object-contain'} />
+                </div>
+                <div className="text-center">
+                  <span className="block font-bold text-sm text-neutral-900 dark:text-neutral-100">{a.name}</span>
+                  <span className="block text-xs text-neutral-500 dark:text-neutral-400">{a.role}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Info */}
-        <div className="mt-8 text-center text-sm text-neutral-500 dark:text-neutral-500">
-          <p>Built with React, TypeScript, and Framer Motion • Respects prefers-reduced-motion</p>
-          <p className="mt-1">Official logos: Cursor 3D cube • Grok swirl • Claude starburst • Codex gradient • Dot character</p>
+        <div className="mt-10 max-w-3xl mx-auto bg-white/50 dark:bg-neutral-800/50 backdrop-blur rounded-xl p-6 border border-neutral-200 dark:border-neutral-700">
+          <h3 className="text-lg font-bold text-neutral-900 dark:text-neutral-100 mb-3">🎬 Watch them:</h3>
+          <ul className="space-y-2 text-sm text-neutral-700 dark:text-neutral-300">
+            <li>• <strong>Walk</strong> between desks, the meeting table and the coffee corner</li>
+            <li>• <strong>Type code</strong> at their desks while the monitors scroll</li>
+            <li>• <strong>Chat</strong> in a stand-up with speech bubbles (Thai / English)</li>
+            <li>• <strong>Pair-review</strong> at a colleague's desk</li>
+            <li>• <strong>Grab coffee</strong> and take a break</li>
+          </ul>
+        </div>
+
+        <div className="mt-8 text-center text-sm text-neutral-500">
+          <p>Built with React, TypeScript and SVG • Respects prefers-reduced-motion</p>
         </div>
       </div>
     </div>
